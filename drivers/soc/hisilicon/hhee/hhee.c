@@ -58,10 +58,13 @@ static int hisi_hhee_probe(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	int irq, ret;
 
-	if (!hhee_check_enable())
+	if (!hhee_check_enable()) {
+		dev_warn(dev, "probe skipped: HHEE disabled\n");
 		return -ENODEV;
+	}
 
 	irq = platform_get_irq(pdev, 0);
+	dev_info(dev, "probe: irq=%d\n", irq);
 	if (irq < 0)
 		return dev_err_probe(dev, irq, "failed to get IRQ\n");
 
@@ -70,15 +73,22 @@ static int hisi_hhee_probe(struct platform_device *pdev)
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to request IRQ\n");
 
+	/*
+	 * rdr_register_exception() returns 0 on failure and a positive mod id
+	 * on success.  RDR itself is disabled on this board, so this can only
+	 * succeed once the rdr DT node is enabled.
+	 */
 	ret = (s32)rdr_register_exception(&hhee_exception_info);
 	if (!ret)
-		dev_err(dev, "failed to register RDR exception\n");
+		dev_warn(dev, "RDR is not available, HHEE panics will not be reported\n");
 
 	ret = hhee_logger_init();
+	dev_info(dev, "probe: logger_init=%d\n", ret);
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to init HHEE log\n");
 
 	ret = hhee_msg_init();
+	dev_info(dev, "probe: msg_init=%d\n", ret);
 	if (ret)
 		goto err_log;
 

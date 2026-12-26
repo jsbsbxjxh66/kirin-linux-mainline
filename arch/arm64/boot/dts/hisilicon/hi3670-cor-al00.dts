@@ -66,14 +66,17 @@
 		 */
 		#address-cells = <2>;
 		#size-cells = <2>;
+		/*
+		 * Required for of_address_to_resource() to translate the
+		 * simplefb node's reg property (empty ranges = 1:1 mapping).
+		 */
+		ranges;
 
 		simplefb: framebuffer@10600000 {
 			compatible = "simple-framebuffer";
 			/*
-			 * The framebuffer lives in the logo carve-out below.
-			 * simplefb only picks up the region through
-			 * "memory-region" (of_reserved_mem_region_to_resource()),
-			 * "reg" is just the geometry fallback.
+			 * The framebuffer lives in the logo carve-out below;
+			 * memory-region overrides reg when present.
 			 */
 			memory-region = <&logo_buf>;
 			reg = <0x0 0x10600000 0x0 0x93eb80>;
@@ -419,7 +422,7 @@
 			compatible = "hisilicon,hi64xx-irq";
 			#interrupt-cells = <2>;
 			interrupt-controller;
-			status = "disabled";
+			status = "okay";
 
 			hi6403_codec: hi6403-codec {
 				compatible = "hisilicon,hi6403-codec";
@@ -664,9 +667,9 @@
 	/*
 	 * COR-AL00 has 4 GiB of DRAM split around the SoC's MMIO hole: 3.5 GiB
 	 * from 0x0 to 0xe0000000, then the remaining 512 MiB remapped above the
-	 * hole at 0x2_00000000.  These are the same values the retail DTS and
-	 * the EDK2 FdtBlob carry, and they match PlatformMemoryMapLib.c plus the
-	 * 0x2_00000000 bank EDK2's FDT filler adds.
+	 * hole at 0x2_00000000.  These are the same values the retail DTS
+	 * (sys-fdt) carries, and EDK2 must map both windows for them to be
+	 * usable -- see PcdKirin970MapHighDdrBank in kirin970.dsc.
 	 *
 	 * An all-zero reg here is not harmless: it makes the FDT describe a
 	 * machine with no RAM at all, and anything reading /memory instead of
@@ -675,8 +678,8 @@
 	 */
 	memory@0 {
 		device_type = "memory";
-		reg = <0x0 0x0 0x0 0xe0000000>,
-		      <0x2 0x0 0x0 0x20000000>;
+		reg = <0x00 0x00 0x00 0xe0000000>,
+		      <0x02 0x00 0x00 0x20000000>;
 	};
 
 	/*
@@ -821,7 +824,7 @@
 		};
 
 		/* Maintenance dump */
-		mntndump@209ff000 {
+		mntndump {
 			reg = <0x0 0x209ff000 0x0 0x1000>;
 			no-map;
 		};
@@ -1722,8 +1725,7 @@
 		 */
 		compatible = "hisi,td4320";
 		reg = <0>;
-		/* Temporarily off while testing the DPE/DSI DRM path. */
-		status = "disabled";
+		status = "okay";
 
 		/*
 		 * Bind the panel to the BL-PWM backlight defined above.  The
@@ -1766,7 +1768,14 @@
 		 * The "vddio-supply" name matches upstream's alternate FT8719
 		 * driver, not the TD4320 actually fitted to this SKU.
 		 */
-		iovcc-supply = <&ldo4>;
+		/*
+		 * iovcc/vsp/vsn providers are off in this bring-up config
+		 * (PMIC on SPMI, bias IC on i2c4).  The bootloader leaves those
+		 * rails on, which is what simplefb has been displaying on, and
+		 * the driver treats absent supply properties as optional.  A
+		 * present property pointing at an unregistered provider would
+		 * instead return -EPROBE_DEFER and stall the panel forever.
+		 */
 
 		/*
 		 * hw,lcdkit-vci-power-ctrl-mode = <0x00>: vci has no dedicated
@@ -1782,8 +1791,6 @@
 		 * absent, which is what kept the panel working before the driver
 		 * was enabled).
 		 */
-		vsp-supply = <&dsvp>;
-		vsn-supply = <&dsvn>;
 
 		port {
 			panel_in: endpoint {
@@ -2050,15 +2057,11 @@
 &dwmmc2 { status = "disabled"; };	/* Wi-Fi SDIO */
 
 /* ---- display stack other than simplefb ------------------------------- */
-/*
- * Temporarily all off: DPE/DSI/panel/backlight and their clock provider stay
- * disabled while the rest of the board is tested.  The boot console is
- * simplefb (kept enabled), so the screen still works.
- */
-&dpe { status = "disabled"; };
-&dsi0 { status = "disabled"; };
-&blpwm { status = "disabled"; };
-&backlight { status = "disabled"; };
+/* ---- display stack other than simplefb ------------------------------- */
+&dpe { status = "okay"; };
+&dsi0 { status = "okay"; };
+&blpwm { status = "okay"; };
+&backlight { status = "okay"; };
 
 /* ---- GPU / multimedia ------------------------------------------------- */
 &gpu { status = "disabled"; };
@@ -2071,7 +2074,7 @@
 &regulator_ip { status = "disabled"; };
 &jpu { status = "disabled"; };
 &smmu_lpae { status = "disabled"; };
-&media1_crg { status = "disabled"; };	/* DPE display clocks */
+&media1_crg { status = "okay"; };	/* DPE display clocks */
 &media2_crg { status = "disabled"; };
 &pmctrl { status = "disabled"; };	/* only DPE/ISP used it */
 
@@ -2102,11 +2105,11 @@
 /* ---- storage / buses not used ---------------------------------------- */
 &dwmmc1 { status = "disabled"; };	/* SD card */
 &pcie { status = "disabled"; };
-&spi3 { status = "disabled"; };		/* touch panel */
+&spi3 { status = "disabled"; };		/* isolation test: i2c4 only */
 &i2c0 { status = "disabled"; };
 &i2c2 { status = "disabled"; };
 &i2c3 { status = "disabled"; };
-&i2c4 { status = "disabled"; };		/* panel bias IC (rt4801) */
+&i2c4 { status = "disabled"; };	/* panel bias IC (rt4801): provider off, I2C4 access SErrors */
 &i2c6 { status = "disabled"; };
 &dma0 { status = "disabled"; };
 &{/soc/hwspinlock} { status = "disabled"; };

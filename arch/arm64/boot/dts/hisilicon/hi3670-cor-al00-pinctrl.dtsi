@@ -530,9 +530,15 @@
 
 			/* I2C4 config */
 			i2c4_cfg_func: i2c4-cfg-pins {
+				/*
+				 * sys-fdt's gpio026_cfg_func/gpio027_cfg_func use
+				 * pinconf offsets 0x40/0x44 (the pinconf block has
+				 * its own numbering; the pinmux offsets 0x3c/0x40
+				 * must not be reused here).
+				 */
 				pinctrl-single,pins = <
-					0x03c 0x20 /* I2C4_SCL */
-					0x040 0x20 /* I2C4_SDA */
+					0x040 0x20 /* I2C4_SCL, GPIO26 */
+					0x044 0x20 /* I2C4_SDA, GPIO27 */
 				>;
 			};
 

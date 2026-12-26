@@ -111,6 +111,20 @@ config HISI_HHEE
 	  (RDR) framework, and exposes the firmware log buffers through
 	  debugfs.
 
+config HISI_HHEE_LKM
+	bool "Tell the HHEE firmware about module text"
+	depends on HISI_HHEE && MODULES
+	default n
+	help
+	  Notify the HHEE firmware at EL2 about the address range and size of
+	  every loadable module's text through the HHEE_LKM_UPDATE hypercall,
+	  mirroring what the Android 4.9 vendor kernel does from
+	  module_enable_ro().
+
+	  The notification is sent from the module notifier chain, so no core
+	  kernel source is modified.  Say N unless the firmware on this SoC
+	  actually requires the notification.
+
 source "drivers/soc/hisilicon/rdr/Kconfig"
 
 endmenu

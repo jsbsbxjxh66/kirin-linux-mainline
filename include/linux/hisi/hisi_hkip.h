@@ -93,10 +93,27 @@ static inline void hkip_set_current_bit(u8 *bits, bool value)
 struct cred;
 
 #ifdef CONFIG_HISI_HHEE
+/*
+ * Implemented in drivers/soc/hisilicon/hhee/hkip.c.
+ */
 int hkip_register_ro(const void *base, size_t size);
 int hkip_register_ro_mod(const void *base, size_t size);
 int hkip_unregister_ro_mod(const void *base, size_t size);
 
+/*
+ * NOT implemented on this port, and nothing calls them.
+ *
+ * The vendor implements these in hkip/critdata.c: a per-task root-escalation
+ * bitmap (hkip_check_*_root(), hkip_init_task(), hkip_update_xid_root()) and
+ * an addr_limit bitmap used by entry.S, process.c and fork.c.  Wiring them up
+ * means touching kernel/cred.c, kernel/fork.c, arch/arm64/kernel/entry.S and
+ * arch/arm64/kernel/process.c, so they were left out.
+ *
+ * Because entry.S is unchanged it never references hkip_addr_limit_bits, and
+ * the hkip_*_fs() helpers below have no callers, so the missing definitions
+ * do not break the link.  Do not call any of these without porting critdata.c
+ * first.
+ */
 extern u8 hkip_addr_limit_bits[];
 
 #define hkip_is_kernel_fs() \

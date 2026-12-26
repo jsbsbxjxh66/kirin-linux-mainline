@@ -40,7 +40,7 @@
 	hhee {
 		compatible = "hisilicon,hisi-hhee";
 		interrupts = <GIC_SPI 350 IRQ_TYPE_LEVEL_HIGH>;
-		status = "disabled";
+		status = "okay";
 	};
 
 	cpus {
@@ -272,6 +272,20 @@
 			opp-hz = /bits/ 64 <2362000000>;
 			clock-latency-ns = <2000000>;
 		};
+	};
+
+	/*
+	 * CPU cluster clocks backed by PMCTRL frequency votes.  The CPU nodes
+	 * above take their clocks from here so the generic cpufreq-dt/OPP
+	 * stack drives PMCTRL directly (the HiKey970-style stub-clock mailbox
+	 * is not implemented by this SoC's firmware).  The vote registers
+	 * themselves are board specific -- see hw-vote@fff31000 in the board
+	 * DTS -- so this node alone does not make cpufreq work.
+	 */
+	hv_clk: hv-clk {
+		compatible = "hisilicon,hi3670-hv-clk";
+		#clock-cells = <1>;
+		clock-output-names = "little-freq", "big-freq";
 	};
 
 	gpu_opp: opp-table-2 {
