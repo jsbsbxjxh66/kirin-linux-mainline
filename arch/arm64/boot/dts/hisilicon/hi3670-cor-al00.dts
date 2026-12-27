@@ -961,8 +961,8 @@
 	 *
 	 * The g3d rail is switched by LPM3 over mailbox channel 14; the
 	 * enable/disable commands are the same ones the vendor
-	 * "ip-regulator-lpm" node uses.  The GPU remains disabled until this
-	 * path has been verified on hardware.  clk_g3d is provided by the
+	 * "ip-regulator-lpm" node uses.  Enabled for Panfrost GPU bring-up.
+	 * clk_g3d is provided by the
 	 * stub clock over the LPM3 xfreq channel 13.
 	 */
 	gpu_vdd: regulator-g3d {
@@ -2079,8 +2079,8 @@
 &backlight { status = "okay"; };
 
 /* ---- GPU / multimedia ------------------------------------------------- */
-&gpu { status = "disabled"; };
-&gpu_vdd { status = "disabled"; };
+&gpu { status = "okay"; };
+&gpu_vdd { status = "okay"; };
 &venc_hw { status = "disabled"; };
 &ivp_smmu { status = "disabled"; };
 &hisi_ivp { status = "disabled"; };
@@ -2094,17 +2094,17 @@
 &pmctrl { status = "disabled"; };	/* only DPE/ISP used it */
 
 /*
- * Kept enabled although they are not part of the three target devices:
+ * Kept enabled:
  *   iomcu / iomcu_rst - clock + reset providers for i2c1 (USB Type-C)
- *   mailbox           - LPM3 channel transport (unused while stub_clock is off)
+ *   mailbox           - LPM3 channel transport (ch13 xfreq, ch14 g3d rail)
+ *   stub_clock        - clk_g3d (Panfrost) and CPU cluster xfreq clocks
  *
- * stub_clock is deliberately disabled below: its set_rate() sends a mailbox
- * request to LPM3 and waits for an ACK that this boot chain never gets, so
- * the TX queue fills and the mailbox core logs "Try increasing
- * MBOX_TX_QUEUE_LEN" on every cpufreq update.  Without the provider
- * cpufreq-dt does not register and the CPUs stay at the bootloader rate.
+ * stub_clock set_rate() sends an async mailbox request to LPM3 on channel 13;
+ * the hi3670-mailbox driver completes TX via polling (last_tx_done), so
+ * cpufreq updates no longer fill the TX queue.  Enabling the provider also
+ * lets cpufreq-dt register for the two CPU clusters.
  */
-&stub_clock { status = "disabled"; };
+&stub_clock { status = "okay"; };
 
 /* ---- audio ------------------------------------------------------------ */
 &asp { status = "disabled"; };

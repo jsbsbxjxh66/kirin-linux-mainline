@@ -91,9 +91,16 @@ static int hi3670_lpm_reg_enable(struct regulator_dev *rdev)
 	int ret;
 
 	mutex_lock(&reg->lock);
+	if (reg->enabled) {
+		mutex_unlock(&reg->lock);
+		return 0;
+	}
 	ret = hi3670_lpm_reg_send(reg, reg->enable_cmd);
-	if (!ret)
+	if (!ret) {
 		reg->enabled = true;
+		dev_info(reg->dev, "LPM3 enable 0x%x acked\n",
+			 reg->enable_cmd[0]);
+	}
 	mutex_unlock(&reg->lock);
 
 	return ret;
@@ -167,6 +174,14 @@ static int hi3670_lpm_reg_probe(struct platform_device *pdev)
 				   &reg->voltage);
 	if (ret)
 		return dev_err_probe(dev, ret, "missing fixed voltage\n");
+
+	/*
+	 * The regulator core only parses the DT node's constraints (including
+	 * valid_ops_mask REGULATOR_CHANGE_STATUS, without which regulator_enable
+	 * fails with -EPERM before ever calling our ->enable) when the
+	 * descriptor carries an of_match string matching the node name.
+	 */
+	reg->rdesc.of_match = np->name;
 
 	reg->cl.dev = dev;
 	reg->cl.rx_callback = hi3670_lpm_reg_rx;
