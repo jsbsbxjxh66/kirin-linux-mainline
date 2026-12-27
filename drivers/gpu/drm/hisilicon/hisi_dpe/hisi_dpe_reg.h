@@ -20,6 +20,8 @@
 #define DSS_SMMU_OFFSET			0x80000
 
 /* Read channel offsets */
+#define DSS_RCH_D0_DMA_OFFSET		0x52000
+#define DSS_RCH_D0_DFC_OFFSET		0x52100
 #define DSS_RCH_VG0_DMA_OFFSET		0x20000
 #define DSS_RCH_VG0_DFC_OFFSET		0x20100
 #define DSS_RCH_VG0_SCL_OFFSET		0x20200
@@ -41,8 +43,8 @@
 
 /* DMA channel offsets */
 #define DSS_RCH_D2_DMA_OFFSET		0x50000
+#define DSS_RCH_D2_DFC_OFFSET		0x50100
 #define DSS_RCH_D3_DMA_OFFSET		0x51000
-#define DSS_RCH_D0_DMA_OFFSET		0x52000
 #define DSS_RCH_D1_DMA_OFFSET		0x53000
 
 /* Write channel offsets */
@@ -144,6 +146,7 @@
 #define LDI_FRM_MSK			0x0044
 #define LDI_FRM_MSK_UP			0x0048
 #define LDI_VINACT_MSK_LEN		0x0050
+#define LDI_VSTATE			0x0054
 #define LDI_CMD_EVENT_SEL		0x0060
 #define LDI_DPI_SET			0x0070
 #define LDI_DPI1_HRZ_CTRL0		0x00F0
@@ -160,6 +163,9 @@
 #define LDI_PXL0_DSI_GT_EN		0x021C
 #define LDI_PXL0_DIVXCFG		0x0220
 #define LDI_MODULE_CLK_SEL		0x0258
+#define LDI_MODULE_CLK_EN		0x025C
+#define LDI_IF_BYPASS			0x0110
+#define LDI_VESA_CLK_SEL		0x0228
 #define LDI_DSI1_RST_SEL		0x0238
 #define LDI_CPU_ITF_INTS		0x0248
 #define LDI_CPU_ITF_INT_MSK		0x024C
@@ -180,11 +186,16 @@
 #define DMA_OFT_Y0			0x0004
 #define DMA_OFT_X1			0x0008
 #define DMA_OFT_Y1			0x000C
+#define DMA_MASK0			0x0010
+#define DMA_MASK1			0x0014
 #define DMA_STRETCH_SIZE_VRT		0x0018
 #define DMA_CTRL			0x001C
+#define DMA_TILE_SCRAM			0x0020
 #define DMA_DATA_ADDR0			0x0060
 #define DMA_STRIDE0			0x0064
+#define DMA_STRETCH_STRIDE0		0x0068
 #define CH_RD_SHADOW			0x00D0
+#define DMA_BUF_CTRL			0x0800
 #define CH_CTL				0x00D4
 #define CH_REG_DEFAULT			0x0A00
 
@@ -287,6 +298,61 @@
 #define DFC_GLB_ALPHA23			0x0028
 #define DFC_BITEXT_CTL			0x0040
 
+/* DPP image size registers (relative to DSS_DPP_OFFSET) */
+#define DPP_IMG_SIZE_BEF_SR		0x000C
+#define DPP_DBG1_CNT			0x0028
+#define DPP_DBG2_CNT			0x002C
+#define DPP_IMG_SIZE_AFT_SR		0x0010
+
+/* DPP sub-block offsets */
+#define DPP_CLKBAR_OFFSET		0x70100
+#define DSS_DPP_CSC_RGB2YUV10B_OFFSET	0x70300
+#define DSS_DPP_CSC_YUV2RGB10B_OFFSET	0x70400
+#define DSS_DPP_GAMA_OFFSET		0x70600
+#define DSS_DPP_ACM_OFFSET		0x70700
+#define DSS_DPP_XCC_OFFSET		0x70900
+#define DSS_DPP_DEGAMMA_OFFSET		0x70950
+#define DSS_DPP_GMP_OFFSET		0x709A0
+
+/* DPP colour-processing enable / memory controls */
+#define DEGAMA_EN			0x0000
+#define DEGAMA_MEM_CTRL			0x0004
+#define GAMA_EN				0x0000
+#define GAMA_MEM_CTRL			0x0004
+#define GMP_EN				0x0000
+#define GMP_MEM_CTRL			0x0004
+#define XCC_EN				0x0034
+#define ACM_EN				0x0000
+#define ACM_MEM_CTRL_ES			0x00A0
+
+/* CSC10B registers (relative to RGB2YUV/YUV2RGB10B base) */
+#define CSC10B_IDC0			0x0000
+#define CSC10B_IDC1			0x0004
+#define CSC10B_IDC2			0x0008
+#define CSC10B_ODC0			0x000C
+#define CSC10B_ODC1			0x0010
+#define CSC10B_ODC2			0x0014
+#define CSC10B_P00			0x0018
+#define CSC10B_P01			0x001C
+#define CSC10B_P02			0x0020
+#define CSC10B_P10			0x0024
+#define CSC10B_P11			0x0028
+#define CSC10B_P12			0x002C
+#define CSC10B_P20			0x0030
+#define CSC10B_P21			0x0034
+#define CSC10B_P22			0x0038
+#define CSC10B_MODULE_EN		0x003C
+#define CSC10B_MPREC			0x0040
+
+/* ARSR post-processing block (relative to DSS_POST_SCF_OFFSET) */
+#define DSS_POST_SCF_OFFSET		0x70A00
+#define ARSR_POST_MODE			0x0024
+
+/* High-ACE / noise-reduction control (relative to DSS_HI_ACE_OFFSET) */
+#define DPE_BYPASS_ACE			0x0008
+#define DPE_IMAGE_INFO			0x0030
+#define DPE_BYPASS_NR			0x0400
+
 /* MCTL (Master Control) register offsets */
 #define MCTL_CTL_EN			0x0000
 #define MCTL_CTL_MUTEX			0x0004
@@ -311,13 +377,20 @@
 #define MCTL_CTL_FLUSH_STATUS		0x0054
 #define MCTL_CTL_CLK_SEL		0x0080
 #define MCTL_CTL_CLK_EN			0x0084
+#define MCTL_CTL_STATUS			0x0068
 #define MCTL_CTL_DBG			0x00E0
 
 /*
  * MCTL per-channel registers (relative to DSS_MCTRL_SYS_OFFSET,
  * soc_dss_interface.h). VG0 is read channel 2.
  */
+#define MCTL_RCH0_OV_OEN		0x0160
+#define MCTL_RCH0_STARTY		0x01C0
+#define MCTL_RCH6_OV_OEN		0x0178
+#define MCTL_RCH6_STARTY		0x01D8
+#define MCTL_MOD0_DBG			0x0200
 #define MCTL_RCH2_OV_OEN		0x0168
+#define MCTL_RCH2_STARTY		0x01C8
 #define MCTL_MOD2_DBG			0x0208
 
 /* MCTL per-module flush-enable registers (relative to DSS_MCTRL_SYS_OFFSET) */
@@ -359,8 +432,10 @@
 #define MIF_CTRL4			0x0010
 #define MIF_CTRL5			0x0014
 #define MIF_CTRL_OFFSET			0x0020
-/* VG0 (V0) is MIF channel 2 */
+/* Primary fb path uses channel index 0 (D0): MIF CH0 at 0xA020 */
+#define DSS_MIF_CH0_OFFSET		(DSS_MIF_OFFSET + MIF_CTRL_OFFSET * 1)
 #define DSS_MIF_VG0_OFFSET		(DSS_MIF_OFFSET + MIF_CTRL_OFFSET * 3)
+#define DSS_MIF_CH6_OFFSET		(DSS_MIF_OFFSET + MIF_CTRL_OFFSET * 7)
 
 /* SMMU low power control */
 #define SMMU_LP_CTRL			0x0008
@@ -386,6 +461,8 @@
 #define AIF_CH_CTL			0x0000
 #define AIF_CH_HS			0x0004
 #define AIF_CH_LS			0x0008
+#define DSS_AIF0_CH0_OFFSET		(DSS_VBIF0_AIF + 0x00)
+#define DSS_AIF0_CH6_OFFSET		(DSS_VBIF0_AIF + 0x20 * 6)
 #define DSS_AIF0_VG0_OFFSET		(DSS_VBIF0_AIF + 0x40)
 
 /* CMDLIST clock select */
@@ -393,6 +470,7 @@
 
 /* DPP register offsets */
 #define DPP_CLK_SEL			0x020
+#define DPP_CLK_EN			0x024
 #define DPP_CSC_IDC			0x040
 #define DPP_CSC_ODC			0x044
 #define DPP_CSC_P0			0x048
@@ -428,6 +506,48 @@
 #define BIT_FRM_END			BIT(1)
 #define BIT_LDI_UNFLOW			BIT(2)
 #define BIT_VSYNC			BIT(4)
+#define BIT_VACTIVE0_START		BIT(7)
+
+/* Extended diagnostic registers (relative to their block bases) */
+#define MCTL_CTL_CLEAR			0x0058
+#define MCTL_CTL_CACK_TOUT		0x0060
+#define MCTL_CTL_MUTEX_TOUT		0x0064
+#define MCTL_CTL_INTEN			0x006C
+#define MCTL_CTL_SW_ST			0x0070
+#define MCTL_CTL_ST_SEL			0x0074
+#define MCTL_CTL_END_SEL		0x0078
+#define MCTL_MCTL_CLK_EN		0x01F4
+#define MCTL_MOD_CLK_EN			0x01FC
+#define MCTL_MOD14_STATUS		0x02B8
+#define MCTL_MOD16_STATUS		0x02C0
+#define MCTL_MOD17_DBG			0x0244
+#define MCTL_MOD17_STATUS		0x02C4
+#define MCTL_MOD19_STATUS		0x02CC
+#define MCTL_MOD20_STATUS		0x02D0
+
+#define OV8_BASE_DBG_INFO		0x0340
+#define OV8_RD_SHADOW_SEL		0x0344
+#define OV8_CLK_EN			0x034C
+
+#define CH_SECU_EN			0x00D8
+#define CH_SW_END_REQ			0x00DC
+#define CH_CLK_EN			0x00E4
+#define DMA_DATA_NUM0			0x006C
+#define VPP_CTRL			0x0700
+
+#define DPP_RD_SHADOW_SEL		0x000
+#define DPP_DEFAULT			0x004
+#define DPP_DBG1			0x0030
+#define DPP_DBG2			0x0034
+#define DPP_DBG3			0x0038
+#define DPP_DBG4			0x003C
+#define DPP_INTS			0x0040
+#define DPP_INT_MSK			0x0044
+
+#define SMMU_INTRAW_NS			0x0014
+#define SMMU_INTSTAT_NS			0x0018
+#define SMMU_ERR_RDADDR			0x0304
+#define SMMU_ERR_WRADDR			0x0308
 
 /* Flush enable bits */
 #define BIT_CTL_FLUSH_EN		BIT(21)

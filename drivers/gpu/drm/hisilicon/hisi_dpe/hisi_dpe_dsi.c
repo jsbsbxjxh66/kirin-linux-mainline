@@ -73,6 +73,7 @@ struct hisi_dsi {
 	u32 dsi_bit_clk_mhz;
 	struct reset_control *rst;
 	bool enabled;
+	bool video_mode;
 };
 
 #define bridge_to_dsi(b) container_of(b, struct hisi_dsi, bridge)
@@ -210,28 +211,51 @@ static void dsi_calc_phy_params(unsigned long lane_clock_hz,
 				   phy->data_t_hs_trial) + 3;
 
 	phy->lane_byte_clk = (u32)(lane_clock_hz / 8);
-	phy->clk_division = dsi_round1((phy->lane_byte_clk / 2) /
-				       MAX_TX_ESC_CLK_HZ, 1);
+	{
+		u32 half = phy->lane_byte_clk / 2;
+
+		/* ceil(half / max_tx_esc_clk), matching vendor get_dsi_dphy_ctrl */
+		phy->clk_division = half / MAX_TX_ESC_CLK_HZ +
+				    ((half % MAX_TX_ESC_CLK_HZ) ? 1 : 0);
+	}
 }
 
 static void dsi_set_mipi_phy(struct hisi_dsi *dsi)
 {
 	void __iomem *base = dsi->base;
 	struct hisi_dsi_phy_params *phy = &dsi->phy;
-	u32 i, val;
+	u32 i, st, stop_mask;
 
-	writel(dsi->lanes - 1, base + DSI_PHY_IF_CFG);
-	writel(phy->clk_division | (phy->clk_division << 8),
-	       base + DSI_CLKMGR_CFG);
-	/* 16~19bit: pclk_en, pclk_sel, dpipclk_en, dpipclk_sel */
-	dsi_update_bits(base + DSI_CLKMGR_CFG, 16, 0xf, 0x5);
+	dsi_update_bits(base + DSI_PHY_IF_CFG, 0, DSI_MASK(2),
+			dsi->lanes - 1);
+	dsi_update_bits(base + DSI_CLKMGR_CFG, 0, 0xff, phy->clk_division);
+	dsi_update_bits(base + DSI_CLKMGR_CFG, 8, 0xff, phy->clk_division);
 
 	writel(0, base + DSI_PHY_RSTZ);
 	writel(0x00, base + DSI_PHY_TST_CTRL0);
 	writel(0x01, base + DSI_PHY_TST_CTRL0);
 	writel(0x00, base + DSI_PHY_TST_CTRL0);
 
-	for (i = 0; i <= dsi->lanes + 1; i++)
+	/* D-PHY (not C-PHY) PLL configuration, in vendor mipi_init() order */
+	dsi_phy_tst_write(base, 0x00010042, 0x21);
+	dsi_phy_tst_write(base, 0x00010046,
+			  phy->rg_cp + (phy->rg_lpf_r << 4));
+	dsi_phy_tst_write(base, 0x00010048,
+			  phy->rg_0p8v + (phy->rg_2p5g << 1) +
+			  (phy->rg_320m << 2) + (phy->rg_band_sel << 3));
+	dsi_phy_tst_write(base, 0x00010049, phy->rg_pre_div);
+	dsi_phy_tst_write(base, 0x0001004A, phy->rg_div);
+	dsi_phy_tst_write(base, 0x0001004F, 0xf0);
+	dsi_phy_tst_write(base, 0x00010050, 0xc0);
+	dsi_phy_tst_write(base, 0x00010051, 0x22);
+	dsi_phy_tst_write(base, 0x00010053, phy->rg_vrefsel_vcm);
+	/* enable BTA */
+	dsi_phy_tst_write(base, 0x00010054, 0x03);
+	/* PLL update control */
+	dsi_phy_tst_write(base, 0x0001004B, 0x01);
+
+	/* Vendor iterates i = 0 .. (lane_nums + 1) with lane_nums = lanes - 1 */
+	for (i = 0; i <= dsi->lanes; i++)
 		dsi_phy_tst_write(base,
 				  DSI_PHY_TST_LANE_TRANSMISSION_PROPERTY +
 				  (i << 5), 0x43);
@@ -256,7 +280,7 @@ static void dsi_set_mipi_phy(struct hisi_dsi *dsi)
 	 * clock-lane block at 0xB0..0xB5 is not overwritten and lane 3's
 	 * 0xD0..0xD5 is still written.
 	 */
-	for (i = 0; i <= dsi->lanes + 1; i++) {
+	for (i = 0; i <= dsi->lanes; i++) {
 		u32 ba;
 
 		if (i == 2)
@@ -277,58 +301,47 @@ static void dsi_set_mipi_phy(struct hisi_dsi *dsi)
 				  dss_reduce(phy->data_t_hs_trial));
 	}
 
-	/* D-PHY (not C-PHY) PLL configuration */
-	dsi_phy_tst_write(base, 0x00010042, 0x21);
-	dsi_phy_tst_write(base, 0x00010046,
-			  phy->rg_cp + (phy->rg_lpf_r << 4));
-	dsi_phy_tst_write(base, 0x00010048,
-			  phy->rg_0p8v + (phy->rg_2p5g << 1) +
-			  (phy->rg_320m << 2) + (phy->rg_band_sel << 3));
-	dsi_phy_tst_write(base, 0x00010049, phy->rg_pre_div);
-	dsi_phy_tst_write(base, 0x0001004A, phy->rg_div);
-	dsi_phy_tst_write(base, 0x0001004F, 0xf0);
-	dsi_phy_tst_write(base, 0x00010050, 0xc0);
-	dsi_phy_tst_write(base, 0x00010051, 0x22);
-	dsi_phy_tst_write(base, 0x00010053, phy->rg_vrefsel_vcm);
-	/* enable BTA */
-	dsi_phy_tst_write(base, 0x00010054, 0x03);
-	/* PLL update control */
-	dsi_phy_tst_write(base, 0x0001004B, 0x01);
-
-	writel(DSI_PHY_ENABLECLK | DSI_PHY_UNRSTZ | DSI_PHY_UNSHUTDOWNZ,
-	       base + DSI_PHY_RSTZ);
-	usleep_range(1000, 1500);
+	writel(DSI_PHY_ENFORCEPLL | DSI_PHY_ENABLECLK | DSI_PHY_UNRSTZ |
+	       DSI_PHY_UNSHUTDOWNZ, base + DSI_PHY_RSTZ);
 
 	/* Wait for the PHY PLL lock (PHY_STATUS bit 0). */
-	for (i = 100; i > 0; i--) {
-		val = readl(base + DSI_PHY_STATUS);
-		if (val & DSI_PHY_LOCK)
+	for (i = 10000; i > 0; i--) {
+		st = readl(base + DSI_PHY_STATUS);
+		if (st & DSI_PHY_LOCK)
 			break;
 		udelay(1);
 	}
+	if (!(st & DSI_PHY_LOCK))
+		dev_warn(dsi->dev, "DSI PHY PLL lock timeout: PHY_STATUS=0x%x\n", st);
 
 	/*
-	 * Wait for every data lane plus the clock lane to reach the stop state.
-	 * The expected value is lane-count dependent, exactly as Android does it:
+	 * Wait for every data lane to reach the stop state. The expected
+	 * value is lane-count dependent, exactly as Android does it:
 	 * 4 lanes -> BIT(4)|BIT(7)|BIT(9)|BIT(11), 3 -> BIT(4)|BIT(7)|BIT(9),
 	 * 2 -> BIT(4)|BIT(7), otherwise BIT(4).
 	 */
 	if (dsi->lanes >= 4)
-		val = BIT(4) | BIT(7) | BIT(9) | BIT(11);
+		stop_mask = BIT(4) | BIT(7) | BIT(9) | BIT(11);
 	else if (dsi->lanes == 3)
-		val = BIT(4) | BIT(7) | BIT(9);
+		stop_mask = BIT(4) | BIT(7) | BIT(9);
 	else if (dsi->lanes == 2)
-		val = BIT(4) | BIT(7);
+		stop_mask = BIT(4) | BIT(7);
 	else
-		val = BIT(4);
+		stop_mask = BIT(4);
 
-	for (i = 100; i > 0; i--) {
-		u32 st = readl(base + DSI_PHY_STATUS);
-
-		if ((st & val) == val)
+	for (i = 10000; i > 0; i--) {
+		st = readl(base + DSI_PHY_STATUS);
+		if ((st & stop_mask) == stop_mask)
 			break;
 		udelay(1);
 	}
+	if ((st & stop_mask) != stop_mask)
+		dev_warn(dsi->dev,
+			 "DSI PHY stop-state timeout: PHY_STATUS=0x%x\n", st);
+
+	dev_info(dsi->dev,
+		 "DSI PHY configured: lanes=%u clk_div=%u m_pll=%u PHY_STATUS=0x%x\n",
+		 dsi->lanes, phy->clk_division, phy->rg_div, st);
 }
 
 static void dsi_set_video_mode(void __iomem *base,
@@ -394,22 +407,25 @@ static void dsi_set_video_mode(void __iomem *base,
 	dsi_update_bits(base + DSI_PCKHDL_CFG, 2, DSI_MASK(1), 1);
 
 	/* blank-display backlight fixup for video panels */
-	writel(0x4 << 16, base + DSI_DPI_LP_CMD_TIM);
-	writel(0x7FF, base + DSI_TO_CNT_CFG);
+	dsi_update_bits(base + DSI_DPI_LP_CMD_TIM, 16, 0xff, 0x4);
+	dsi_update_bits(base + DSI_TO_CNT_CFG, 0, 0xffff, 0x7ff);
 
 	/* PHY LP/HS transition timers and the read configuration register */
-	writel(phy->clk_lane_lp2hs_time |
-	       (phy->clk_lane_hs2lp_time << 16), base + DSI_PHY_TMR_LPCLK_CFG);
-	writel(0x7FFF, base + DSI_PHY_TMR_RD_CFG);
-	writel(phy->data_lane_lp2hs_time |
-	       (phy->data_lane_hs2lp_time << 16), base + DSI_PHY_TMR_CFG);
+	dsi_update_bits(base + DSI_PHY_TMR_LPCLK_CFG, 0, 0x3ff,
+			phy->clk_lane_lp2hs_time);
+	dsi_update_bits(base + DSI_PHY_TMR_LPCLK_CFG, 16, 0x3ff,
+			phy->clk_lane_hs2lp_time);
+	dsi_update_bits(base + DSI_PHY_TMR_RD_CFG, 0, 0x7fff, 0x7fff);
+	dsi_update_bits(base + DSI_PHY_TMR_CFG, 0, 0x3ff,
+			phy->data_lane_lp2hs_time);
+	dsi_update_bits(base + DSI_PHY_TMR_CFG, 16, 0x3ff,
+			phy->data_lane_hs2lp_time);
 
 	/* phy_stop_wait_time in PHY_IF_CFG bits 15:8 */
 	dsi_update_bits(base + DSI_PHY_IF_CFG, 8, 0xff,
 			phy->phy_stop_wait_time);
 
-	writel(DSI_PHY_TXREQUESTCLKHS, base + DSI_LPCLK_CTRL);
-	writel(DSI_VIDEO_MODE, base + DSI_MODE_CFG);
+	dsi_update_bits(base + DSI_MODE_CFG, 0, 1, 0);
 }
 
 static void dsi_mipi_init(struct hisi_dsi *dsi)
@@ -437,10 +453,92 @@ static void dsi_mipi_init(struct hisi_dsi *dsi)
 	dsi_calc_phy_params(dsi_bit_clk_mhz * 2000000UL, &dsi->phy);
 	dsi_set_mipi_phy(dsi);
 	dsi_set_video_mode(base, &dsi->mode, &dsi->phy, dsi->mode_flags);
-	writel(DSI_POWERUP, base + DSI_PWR_UP);
+	/* 16~19bit: pclk_en, pclk_sel, dpipclk_en, dpipclk_sel */
+	dsi_update_bits(base + DSI_CLKMGR_CFG, 16, 0xf, 0x5);
+	/* D-PHY mode, matching the vendor mipi_init() sequence */
+	dsi_update_bits(base + DSI_PHY_MODE, 0, 1, 0);
+	dsi_update_bits(base + DSI_PWR_UP, 0, 1, 1);
+
+	DRM_INFO("DSI init: lanes=%u bit_clk=%u MHz pclk=%lu Hz\n",
+		 dsi->lanes, dsi_bit_clk_mhz, clk_get_rate(dsi->pclk));
 }
 
-static void hisi_dsi_bridge_enable(struct drm_bridge *bridge)
+static int hisi_dsi_phy_wait(struct hisi_dsi *dsi, u32 mask, u32 expected,
+			     int tries, const char *what)
+{
+	void __iomem *base = dsi->base;
+	int i;
+
+	for (i = 0; i < tries; i++) {
+		u32 st = readl(base + DSI_PHY_STATUS);
+
+		if ((st & mask) == expected)
+			return 0;
+		udelay(10);
+	}
+	dev_warn(dsi->dev,
+		 "DSI PHY %s timeout: PHY_STATUS=0x%x ULPS_CTRL=0x%x RSTZ=0x%x MODE_CFG=0x%x LPCLK=0x%x\n",
+		 what, readl(base + DSI_PHY_STATUS),
+		 readl(base + DSI_PHY_ULPS_CTRL), readl(base + DSI_PHY_RSTZ),
+		 readl(base + DSI_MODE_CFG), readl(base + DSI_LPCLK_CTRL));
+	return -ETIMEDOUT;
+}
+
+/*
+ * Kirin970 D-PHY PLL/lane bring-up sequence from Android's
+ * mipi_dsi_pll_status_check_ec() (called after mipi_dsi_on_sub1).  Besides
+ * checking the lane stop-states it cycles the lanes through ULPS, re-writes
+ * PHY_RSTZ with FORCEPLL, and leaves DPHY test register 0x10050 at 0x90.
+ * mipi_init() alone leaves 0x10050 at 0xc0, which on this D-PHY is followed
+ * by the lane state machine staying in stop-state even after
+ * phy_txrequestclkhs is asserted.
+ */
+static void hisi_dsi_phy_ec_init(struct hisi_dsi *dsi)
+{
+	void __iomem *base = dsi->base;
+	u32 stop, ulps_active;
+
+	if (dsi->lanes >= 4) {
+		stop = BIT(4) | BIT(7) | BIT(9) | BIT(11);
+		ulps_active = BIT(5) | BIT(8) | BIT(10) | BIT(12);
+	} else if (dsi->lanes == 3) {
+		stop = BIT(4) | BIT(7) | BIT(9);
+		ulps_active = BIT(5) | BIT(8) | BIT(10);
+	} else if (dsi->lanes == 2) {
+		stop = BIT(4) | BIT(7);
+		ulps_active = BIT(5) | BIT(8);
+	} else {
+		stop = BIT(4);
+		ulps_active = BIT(5);
+	}
+
+	dsi_phy_tst_write(base, 0x00010050, 0x92);
+	dsi_phy_tst_write(base, 0x00010050, 0x93);
+
+	if (hisi_dsi_phy_wait(dsi, stop, stop, 100, "stop-state"))
+		return;
+
+	/* Request data lanes enter ULPS (preserve upper bits like vendor) */
+	dsi_update_bits(base + DSI_PHY_ULPS_CTRL, 0, 0xf, 0x4);
+	hisi_dsi_phy_wait(dsi, ulps_active, 0, 100, "ULPS enter");
+
+	/* Re-assert FORCEPLL while lanes are in ULPS */
+	writel(DSI_PHY_ENFORCEPLL | DSI_PHY_ENABLECLK | DSI_PHY_UNRSTZ |
+	       DSI_PHY_UNSHUTDOWNZ, base + DSI_PHY_RSTZ);
+
+	/* Request data/clock lanes exit ULPS */
+	writel(0xC, base + DSI_PHY_ULPS_CTRL);
+	hisi_dsi_phy_wait(dsi, ulps_active, ulps_active, 100, "ULPS exit");
+
+	udelay(1000);
+	writel(0x0, base + DSI_PHY_ULPS_CTRL);
+	hisi_dsi_phy_wait(dsi, stop, stop, 100, "post-ULPS stop-state");
+
+	dsi_phy_tst_write(base, 0x00010050, 0x92);
+	dsi_phy_tst_write(base, 0x00010050, 0x90);
+}
+
+static void hisi_dsi_bridge_pre_enable(struct drm_bridge *bridge)
 {
 	struct hisi_dsi *dsi = bridge_to_dsi(bridge);
 	int ret;
@@ -449,43 +547,92 @@ static void hisi_dsi_bridge_enable(struct drm_bridge *bridge)
 		return;
 
 	ret = clk_prepare_enable(dsi->pclk);
-	if (ret)
+	if (ret) {
+		dev_err(dsi->dev, "failed to enable DSI pclk: %d\n", ret);
 		return;
+	}
 
-	/* Release the DSI APB reset (ip_prst_dsi0) before touching registers */
+	/*
+	 * Pulse the DSI APB reset and hold the D-PHY in reset before the
+	 * init sequence, so we always start from a clean-off state even if
+	 * the bootloader left the host running in video mode.
+	 */
 	if (dsi->rst) {
+		ret = reset_control_assert(dsi->rst);
+		if (ret) {
+			dev_err(dsi->dev, "failed to assert DSI reset: %d\n", ret);
+			clk_disable_unprepare(dsi->pclk);
+			return;
+		}
+		udelay(10);
 		ret = reset_control_deassert(dsi->rst);
 		if (ret) {
+			dev_err(dsi->dev, "failed to deassert DSI reset: %d\n", ret);
 			clk_disable_unprepare(dsi->pclk);
 			return;
 		}
 	}
+	usleep_range(100, 200);
+	writel(0, dsi->base + DSI_LPCLK_CTRL);
+	writel(0, dsi->base + DSI_PHY_RSTZ);
+	writel(0, dsi->base + DSI_PWR_UP);
+	usleep_range(2000, 3000);
 
 	/*
-	 * Android splits this into mipi_dsi_on_sub1/sub2.  sub1 runs
-	 * mipi_init() (PHY + video timing) and drops into command mode so the
-	 * panel init sequence can be sent over LP; sub2 switches back to video
-	 * mode, enables EOTP TX and re-enables the HS clock only after the
-	 * panel is on.  The mainline bridge callbacks have no post_enable
-	 * hook, so we stay in video mode throughout and keep the HS clock
-	 * running: the panel's DCS commands travel over LP regardless, and
-	 * disabling the clock here would leave the stream dead during video.
+	 * Android splits DSI power-up into mipi_dsi_on_sub1/sub2:
+	 * sub1 initialises the DPHY and timing registers, then puts the host
+	 * in command mode with the HS clock stopped so the panel can be reset
+	 * and its LP init sequence transmitted in command mode; sub2 switches
+	 * back to video mode, enables EOTP and starts the HS clock after the
+	 * panel is initialized.  Mirror that with pre_enable/enable: the
+	 * panel driver sets prepare_prev_first so this hook runs before the
+	 * panel reset/init, and the panel init commands are issued here in
+	 * command mode before ->enable() starts the video stream.
 	 */
-	writel(0x02600008, dsi->base + DSI_MEM_CTRL);
 	writel(0, dsi->base + DSI_DPI_VCID);
 	writel(0x7FF, dsi->base + DSI_TO_CNT_CFG);
 	dsi_mipi_init(dsi);
 
-	/* cmd mode config: low power mode bits (harmless in video mode) */
+	/* sub1: DSI memory init, command mode, LP command configuration */
+	writel(0x02600008, dsi->base + DSI_MEM_CTRL);
+	dsi_update_bits(dsi->base + DSI_MODE_CFG, 0, 1, 1);
 	dsi_update_bits(dsi->base + DSI_CMD_MODE_CFG, 8, 0x7f, 0x7f);
 	dsi_update_bits(dsi->base + DSI_CMD_MODE_CFG, 16, 0xf, 0xf);
 	dsi_update_bits(dsi->base + DSI_CMD_MODE_CFG, 24, 1, 1);
+	/* keep the HS clock stopped while the panel init commands run */
+	dsi_update_bits(dsi->base + DSI_LPCLK_CTRL, 0, 1, 0);
+
+	hisi_dsi_phy_ec_init(dsi);
+
+	dsi->video_mode = false;
+	dsi->enabled = true;
+	DRM_INFO("DSI PHY ready in command mode\n");
+}
+
+static void hisi_dsi_bridge_enable(struct drm_bridge *bridge)
+{
+	struct hisi_dsi *dsi = bridge_to_dsi(bridge);
+
+	if (!dsi->enabled || dsi->video_mode)
+		return;
+
+	/* sub2: return to video mode, enable EOTP TX and the HS clock */
+	dsi_update_bits(dsi->base + DSI_MODE_CFG, 0, 1, 0);
 	/* enable EOTP TX (hw,lcdkit-mipi-eotp-disable-flag = <0>) */
 	dsi_update_bits(dsi->base + DSI_PCKHDL_CFG, 0, 1, 1);
 	/* enable generate High Speed clock (phy_txrequestclkhs = 1) */
 	dsi_update_bits(dsi->base + DSI_LPCLK_CTRL, 0, 1, 1);
 
-	dsi->enabled = true;
+	dsi->video_mode = true;
+	/* Give the D-PHY time to leave LP stop-state before sampling status */
+	usleep_range(2000, 3000);
+	DRM_INFO("DSI video mode enabled: MODE_CFG=0x%x VID_MODE_CFG=0x%x LPCLK=0x%x PHY_RSTZ=0x%x PHY_STATUS=0x%x CMD_ST=0x%x\n",
+		 readl(dsi->base + DSI_MODE_CFG),
+		 readl(dsi->base + DSI_VID_MODE_CFG),
+		 readl(dsi->base + DSI_LPCLK_CTRL),
+		 readl(dsi->base + DSI_PHY_RSTZ),
+		 readl(dsi->base + DSI_PHY_STATUS),
+		 readl(dsi->base + DSI_CMD_PKT_STATUS));
 }
 
 static void hisi_dsi_bridge_post_disable(struct drm_bridge *bridge)
@@ -513,6 +660,7 @@ static void hisi_dsi_bridge_disable(struct drm_bridge *bridge)
 		reset_control_assert(dsi->rst);
 	clk_disable_unprepare(dsi->pclk);
 	dsi->enabled = false;
+	dsi->video_mode = false;
 }
 
 static void hisi_dsi_bridge_mode_set(struct drm_bridge *bridge,
@@ -529,9 +677,10 @@ static int hisi_dsi_bridge_attach(struct drm_bridge *bridge,
 				  enum drm_bridge_attach_flags flags);
 
 static const struct drm_bridge_funcs hisi_dsi_bridge_funcs = {
+	.pre_enable = hisi_dsi_bridge_pre_enable,
 	.enable = hisi_dsi_bridge_enable,
-	.post_disable = hisi_dsi_bridge_post_disable,
 	.disable = hisi_dsi_bridge_disable,
+	.post_disable = hisi_dsi_bridge_post_disable,
 	.mode_set = hisi_dsi_bridge_mode_set,
 	.attach = hisi_dsi_bridge_attach,
 };
@@ -600,22 +749,20 @@ static int hisi_dsi_wait_cmd_room(void __iomem *base)
 	int i;
 
 	/*
-	 * Wait until the command FIFO has room. CMD_PKT_STATUS bit 0 is
-	 * gen_cmd_wempty (write fifo empty); Android's write path waits on
-	 * bit 0 set together with PHY_STATUS bit 1 clear.
+	 * Wait until the command FIFO can accept another header. Do not look
+	 * at the D-PHY stop-state bits here: in command mode the clock lane
+	 * is parked in LP stop-state while we are transmitting LP commands,
+	 * so requiring it to be active would make every command time out.
 	 */
 	for (i = 0; i < 10000; i++) {
-		u32 pkg = readl(base + DSI_CMD_PKT_STATUS);
-		u32 phy = readl(base + DSI_PHY_STATUS);
-
-		if ((pkg & DSI_CMD_FIFO_EMPTY) &&
-		    !(phy & DSI_PHY_STOPSTATE_CLK))
+		if (!(readl(base + DSI_CMD_PKT_STATUS) & DSI_CMD_FIFO_FULL))
 			return 0;
 		udelay(1);
 	}
 
 	return -ETIMEDOUT;
 }
+
 
 /*
  * Read path. mipi_dsi_dcs_read() in drm_mipi_dsi.c only builds the message
@@ -644,14 +791,21 @@ static ssize_t hisi_dsi_host_read(struct hisi_dsi *dsi,
 	if (hisi_dsi_wait_cmd_room(base))
 		return -ETIMEDOUT;
 
-	/* Step 1: tell the peripheral how many bytes we are willing to take. */
+	/*
+	 * Android's lcdkit_dsi_rx() writes the SET_MAXIMUM_RETURN_PACKET_SIZE
+	 * header and then the DCS read header back-to-back, without waiting
+	 * for the first header to drain. Do the same: in video mode these are
+	 * queued as LP commands to be sent in the next blanking interval, and
+	 * an intermediate command-FIFO completion wait can time out before
+	 * that blanking interval arrives.
+	 */
 	writel(DSI_HDR_DTYPE(MIPI_DSI_SET_MAXIMUM_RETURN_PACKET_SIZE) |
 	       DSI_HDR_VC(msg->channel) | DSI_HDR_WC(msg->rx_len),
 	       base + DSI_GEN_HDR);
 
-	/* Step 2: the read request itself (DCS read with one parameter). */
 	writel(DSI_HDR_DTYPE(msg->type) | DSI_HDR_VC(msg->channel) |
-	       DSI_HDR_DATA1(tx[0]) | DSI_HDR_DATA2(0) | DSI_GEN_VID_LP_CMD,
+	       DSI_HDR_DATA1(tx[0]) | DSI_HDR_DATA2(0) |
+	       (dsi->video_mode ? DSI_GEN_VID_LP_CMD : 0),
 	       base + DSI_GEN_HDR);
 
 	/* Step 3: drain the response, one 32-bit payload word at a time. */
@@ -663,7 +817,7 @@ static ssize_t hisi_dsi_host_read(struct hisi_dsi *dsi,
 			if (!(readl(base + DSI_CMD_PKT_STATUS) &
 			      DSI_GEN_PLD_R_EMPTY))
 				break;
-			usleep_range(50, 100);
+			udelay(50);
 		}
 		if (j == 700)
 			return -ETIMEDOUT;
@@ -682,6 +836,7 @@ static ssize_t hisi_dsi_host_transfer(struct mipi_dsi_host *host,
 	struct hisi_dsi *dsi = host_to_dsi(host);
 	void __iomem *base = dsi->base;
 	const u8 *tx = msg->tx_buf;
+	bool is_long = mipi_dsi_packet_format_is_long(msg->type);
 	u32 header;
 	int i;
 
@@ -694,15 +849,35 @@ static ssize_t hisi_dsi_host_transfer(struct mipi_dsi_host *host,
 	if (msg->rx_len)
 		return hisi_dsi_host_read(dsi, msg);
 
-	if (hisi_dsi_wait_cmd_room(base))
+	if (!is_long && msg->tx_len > 2)
+		return -EINVAL;
+
+	if (hisi_dsi_wait_cmd_room(base)) {
+		dev_err(dsi->dev, "DSI command FIFO busy, status=0x%x\n",
+			readl(base + DSI_CMD_PKT_STATUS));
 		return -ETIMEDOUT;
+	}
 
 	header = DSI_HDR_DTYPE(msg->type) | DSI_HDR_VC(msg->channel);
 
-	if (msg->tx_len > 2) {
+	if (is_long) {
 		/* Long write: whole payload through GEN_PLD_DATA. */
 		for (i = 0; i < msg->tx_len; i += 4) {
 			u32 pl = 0;
+			int j;
+
+			for (j = 0; j < 10000; j++) {
+				if (!(readl(base + DSI_CMD_PKT_STATUS) &
+				      DSI_GEN_PLD_W_FULL))
+					break;
+				udelay(1);
+			}
+			if (j == 10000) {
+				dev_err(dsi->dev,
+					"DSI payload FIFO full, status=0x%x\n",
+					readl(base + DSI_CMD_PKT_STATUS));
+				return -ETIMEDOUT;
+			}
 
 			pl |= tx[i];
 			if (i + 1 < msg->tx_len)
@@ -717,9 +892,7 @@ static ssize_t hisi_dsi_host_transfer(struct mipi_dsi_host *host,
 		header |= DSI_HDR_WC(msg->tx_len);
 	} else {
 		/*
-		 * Short write: the payload rides in the header itself, so
-		 * nothing is pushed to GEN_PLD_DATA. dlen 0 sets both data
-		 * fields to zero (DCS write with no parameter).
+		 * Short write: the payload rides in the header itself.
 		 */
 		if (msg->tx_len > 0)
 			header |= DSI_HDR_DATA1(tx[0]);
@@ -727,22 +900,25 @@ static ssize_t hisi_dsi_host_transfer(struct mipi_dsi_host *host,
 			header |= DSI_HDR_DATA2(tx[1]);
 	}
 
-	/* Mark the transfer as low-power; the panel lists are dsi_lp_mode. */
-	header |= DSI_GEN_VID_LP_CMD;
+	/*
+	 * GEN_VID_LP_CMD marks a low-power command issued while the link is
+	 * running video mode; it is not used (and must stay clear) in command
+	 * mode, which is where the panel init sequence is transmitted.
+	 */
+	if (dsi->video_mode)
+		header |= DSI_GEN_VID_LP_CMD;
 
 	writel(header, base + DSI_GEN_HDR);
 
 	/*
-	 * Wait for the command engine to drain so a following transfer does
-	 * not interleave with this one. DSI_CMD_FIFO_BUSY clears once the
-	 * command has left the FIFO.
+	 * Do not poll for write completion here. The vendor host driver never
+	 * waits after queueing a write either; its command FIFO accepts the
+	 * header and the controller transmits it (in LP command mode or in
+	 * the next video blanking interval). Polling the CMD_PKT_STATUS
+	 * empty bits on this controller after a write can stay low even
+	 * though the command was accepted, which made every panel init
+	 * command time out.
 	 */
-	for (i = 0; i < 10000; i++) {
-		if (!(readl(base + DSI_CMD_PKT_STATUS) & DSI_CMD_FIFO_BUSY))
-			break;
-		udelay(1);
-	}
-
 	return msg->tx_len;
 }
 
@@ -781,9 +957,10 @@ static int hisi_dsi_probe(struct platform_device *pdev)
 	struct hisi_dsi *dsi;
 	int ret;
 
-	dsi = devm_kzalloc(dev, sizeof(*dsi), GFP_KERNEL);
-	if (!dsi)
-		return -ENOMEM;
+	dsi = devm_drm_bridge_alloc(dev, struct hisi_dsi, bridge,
+				    &hisi_dsi_bridge_funcs);
+	if (IS_ERR(dsi))
+		return PTR_ERR(dsi);
 
 	dsi->dev = dev;
 	dsi->base = devm_platform_ioremap_resource(pdev, 0);
@@ -810,8 +987,7 @@ static int hisi_dsi_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, dsi);
 
-	/* Register bridge */
-	dsi->bridge.funcs = &hisi_dsi_bridge_funcs;
+	/* Register bridge (allocated by devm_drm_bridge_alloc above) */
 	dsi->bridge.of_node = dev->of_node;
 	dsi->bridge.type = DRM_MODE_CONNECTOR_DSI;
 	drm_bridge_add(&dsi->bridge);

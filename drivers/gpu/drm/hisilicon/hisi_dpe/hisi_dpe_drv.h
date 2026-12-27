@@ -9,7 +9,9 @@
 #define __HISI_DPE_DRV_H__
 
 #include <linux/io.h>
+#include <linux/completion.h>
 #include <linux/mutex.h>
+#include <linux/workqueue.h>
 #include <drm/drm_device.h>
 #include <drm/drm_plane.h>
 #include <drm/drm_crtc.h>
@@ -35,6 +37,41 @@ enum hisi_dpe_clk {
 	HISI_DPE_CLK_MAX
 };
 
+/*
+ * Channel 6 (DMA D2) register values captured from the bootloader before we
+ * touch the block.  Vendor snapshots these at probe and writes them back on
+ * every frame (hisi_dss_rdma_init/aif_init/mif_init); the non-zero fields
+ * (notably CH_CTL bits [15:12] = 0xf000 and AIF credit/handshake settings)
+ * must survive the per-frame CH_REG_DEFAULT reset pulse.
+ */
+struct hisi_dpe_ch_defaults {
+	bool valid;
+	u32 dma_ch_ctl;
+	u32 dma_ch_rd_shadow;
+	u32 dma_buf_ctrl;
+	u32 dma_stretch_vrt;
+	u32 aif_ch_ctl;
+	u32 aif_ch_hs;
+	u32 aif_ch_ls;
+	u32 mif_ctrl1;
+	u32 dfc_bitext;
+	u32 ovl_blkdbg;
+	u32 ovl_bg_a;
+	u32 ovl_alpha_a;
+	u32 ovl_pepos;
+};
+
+struct hisi_dpe_plane_params {
+	u32 addr;
+	u32 stride;
+	u32 drm_fmt;
+	u32 hw_fmt;
+	u32 cpp;
+	u32 src_x, src_y, src_w, src_h;
+	u32 crtc_x, crtc_y, crtc_w, crtc_h;
+	bool valid;
+};
+
 struct hisi_dpe_device {
 	struct drm_device drm;
 	struct platform_device *pdev;
@@ -53,6 +90,20 @@ struct hisi_dpe_device {
 
 	int irq;
 	bool power_on;
+	u32 underflow_count;
+	/* Re-triggers the MCTL flush once the DSI/panel bridge is live */
+	struct delayed_work flush_work;
+	/* Signalled from the IRQ handler on LDI VACTIVE0_START */
+	struct completion frame_done;
+	u32 vactive_seq;
+	/* Bootloader channel defaults, written back on each plane program */
+	struct hisi_dpe_ch_defaults ch_defaults;
+	/* True once the plane has been programmed with LDI running */
+	bool display_live;
+	/* Last programmed primary-plane geometry, replayed once LDI runs */
+	struct hisi_dpe_plane_params plane;
+	struct hisi_dpe_plane_params programmed;
+	bool programmed_valid;
 	/*
 	 * Serialises hisi_dpe_power_up() / hisi_dpe_power_down(). Two atomic
 	 * commits that disagree about whether the CRTC is active would
@@ -143,6 +194,8 @@ extern const struct hisi_dpe_plat_data hi3670_dpe_plat_data;
 int hisi_dpe_plane_init(struct drm_device *drm,
 			struct hisi_dpe_device *hisi_dpe);
 void hisi_dpe_plane_disable(struct hisi_dpe_device *hisi_dpe);
+int hisi_dpe_plane_program(struct hisi_dpe_device *hisi_dpe);
+void hisi_dpe_dump_extended(struct hisi_dpe_device *hisi_dpe, const char *tag);
 
 /* Clock functions */
 int hisi_dpe_clk_init(struct hisi_dpe_device *hisi_dpe);

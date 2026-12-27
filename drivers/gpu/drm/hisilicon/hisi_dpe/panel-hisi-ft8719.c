@@ -817,8 +817,9 @@ static int boe_ft8719_probe(struct mipi_dsi_device *dsi)
 				     "failed to allocate panel\n");
 
 	/*
-	 * hw,lcdkit-mipi-lane-nums = <0x03>: three data lanes (plus the clock
-	 * lane), not four. hw,lcdkit-mipi-burst-mode = <0x02> is
+	 * hw,lcdkit-mipi-lane-nums = <0x03> is lcdkit's zero-based lane
+	 * index (DSI_4_LANES), i.e. four data lanes plus the clock lane.
+	 * hw,lcdkit-mipi-burst-mode = <0x02> is
 	 * DSI_BURST_SYNC_PULSES_1 (enum value 2). SYNC_PULSE is set so the
 	 * bridge's flag-to-VID_MODE_CFG mapping yields value 2, not 3.
 	 * hw,lcdkit-ldi-data-en-plr and hw,lcdkit-ldi-pixel-clk-plr are both 0,
@@ -828,7 +829,7 @@ static int boe_ft8719_probe(struct mipi_dsi_device *dsi)
 	priv->dsi = dsi;
 	mutex_init(&priv->lock);
 	INIT_DELAYED_WORK(&priv->esd_work, boe_ft8719_esd_work);
-	dsi->lanes = 3;
+	dsi->lanes = 4;
 	dsi->format = MIPI_DSI_FMT_RGB888;
 	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST |
 			  MIPI_DSI_MODE_VIDEO_SYNC_PULSE;

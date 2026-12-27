@@ -5,6 +5,9 @@
  * Copyright (c) 2024 HiSilicon Limited.
  */
 
+#include <linux/delay.h>
+#include <linux/platform_device.h>
+
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_atomic.h>
 #include <drm/drm_crtc.h>
@@ -66,6 +69,247 @@ static int hisi_dpe_plane_atomic_check(struct drm_plane *plane,
 	return 0;
 }
 
+/*
+ * Program the complete primary-plane datapath: DMA channel D2 (MCTL RCH6),
+ * DFC, MIF, AIF, OVL0 layer 0 and the MCTL channel/OVL registers.  Called
+ * from atomic_update() and replayed by hisi_dpe_flush_work() once LDI/DSI are
+ * actually running: MCTL video-mode channels only latch their shadow state on
+ * a frame boundary, so a configuration written with LDI disabled never starts
+ * the read channel (vendor does the equivalent writes from pan_display with
+ * LDI already enabled).
+ */
+int hisi_dpe_plane_program(struct hisi_dpe_device *hisi_dpe)
+{
+	struct hisi_dpe_plane_params *p = &hisi_dpe->plane;
+	const struct hisi_dpe_dfc_format *dfc_fmt;
+	void __iomem *dma_base;
+	void __iomem *ovl_base;
+	void __iomem *dfc_base;
+	void __iomem *mif_base;
+	void __iomem *aif_base;
+
+	if (!p->valid)
+		return -EINVAL;
+
+	dma_base = hisi_dpe->dss_base + DSS_RCH_D2_DMA_OFFSET;
+	dfc_base = hisi_dpe->dss_base + DSS_RCH_D2_DFC_OFFSET;
+	mif_base = hisi_dpe->dss_base + DSS_MIF_CH6_OFFSET;
+	aif_base = hisi_dpe->dss_base + DSS_AIF0_CH6_OFFSET;
+	ovl_base = hisi_dpe->dss_base + DSS_OVL0_OFFSET;
+
+	/*
+	 * Acquire the MCTL shadow-register mutex before touching any module
+	 * register.  Wait for the hardware grant (MCTL_CTL_MUTEX_STATUS bit0);
+	 * if it never grants, abort without writing so the active pipeline is
+	 * not disturbed (writes outside the lock are dropped by the hardware).
+	 */
+	dpe_update_bits(hisi_dpe->dss_base + DSS_MCTRL_CTL0_OFFSET,
+			MCTL_CTL_MUTEX, BIT(0), BIT(0));
+	{
+		void __iomem *mctl = hisi_dpe->dss_base + DSS_MCTRL_CTL0_OFFSET;
+		int i;
+
+		for (i = 0; i < 500; i++) {
+			if (readl(mctl + MCTL_CTL_MUTEX_STATUS) & BIT(0))
+				break;
+			usleep_range(100, 200);
+		}
+		dev_info(&hisi_dpe->pdev->dev,
+			 "MCTL mutex: granted=%d status=%x waited=%d\n",
+			 i < 500, readl(mctl + MCTL_CTL_MUTEX_STATUS), i);
+		if (i >= 500)
+			return -ETIMEDOUT;
+	}
+	dpe_write(hisi_dpe->dss_base,
+		  DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_MUTEX_RCH6, 0x1);
+
+	/*
+	 * DMA channel reset: must come before programming the DFC sub-block.
+	 * CH_REG_DEFAULT resets the whole RCH_D2 block including DFC, so
+	 * writing DFC first (then pulsing the reset) zeroes DFC_DISP_SIZE /
+	 * DFC_DISP_FMT and the channel produces no pixels.
+	 */
+	writel(0x1, dma_base + CH_REG_DEFAULT);
+	writel(0x0, dma_base + CH_REG_DEFAULT);
+
+	/*
+	 * AIF (AXI interface) channel control: restore the bootloader snapshot
+	 * with AXI_CHN0 selected (bit0 = 0) and the HS/LS credit settings
+	 * unchanged, mirroring hisi_dss_aif_ch_set_reg() which writes the full
+	 * snapshot every frame.
+	 */
+	writel(hisi_dpe->ch_defaults.aif_ch_ctl & ~BIT(0), aif_base + AIF_CH_CTL);
+	writel(hisi_dpe->ch_defaults.aif_ch_hs, aif_base + AIF_CH_HS);
+	writel(hisi_dpe->ch_defaults.aif_ch_ls, aif_base + AIF_CH_LS);
+
+	/*
+	 * MIF (memory interface) for read channel 6 (DMA D2).
+	 */
+	dpe_write(mif_base, MIF_CTRL0, 0x1);
+	/*
+	 * Use the non-MMU (physical address) path like the bootloader:
+	 * MIF_CTRL1 bit5 = 1, bit19 = 0, preserving the bootloader's static
+	 * 0x40200 bits (snapshotted at power-up).  We do not have a DSS SMMU
+	 * page table configured.
+	 */
+	writel((hisi_dpe->ch_defaults.mif_ctrl1 & ~(BIT(5) | BIT(19))) | BIT(5),
+	       mif_base + MIF_CTRL1);
+	dpe_write(mif_base, MIF_CTRL2, 0x0);
+	dpe_write(mif_base, MIF_CTRL3, 0x0);
+	dpe_write(mif_base, MIF_CTRL4, 0x0);
+	dpe_write(mif_base, MIF_CTRL5, 0x0);
+
+	dfc_fmt = hisi_dpe_get_dfc_format(p->drm_fmt);
+	if (dfc_fmt) {
+		writel(DSS_HEIGHT(p->crtc_h) | (DSS_WIDTH(p->crtc_w) << 16),
+		       dfc_base + DFC_DISP_SIZE);
+		writel((p->cpp <= 2) ? 1 : 0, dfc_base + DFC_PIX_IN_NUM);
+		writel((dfc_fmt->hw_format << 1) |
+		       (dfc_fmt->rb_swap << 7),
+		       dfc_base + DFC_DISP_FMT);
+		writel(0x0, dfc_base + DFC_CLIP_CTL_HRZ);
+		writel(0x0, dfc_base + DFC_CLIP_CTL_VRZ);
+		writel(0x1, dfc_base + DFC_CTL_CLIP_EN);
+		writel(0x1, dfc_base + DFC_ICG_MODULE);
+		writel(0x0, dfc_base + DFC_DITHER_ENABLE);
+		writel(0x0, dfc_base + DFC_PADDING_CTL);
+		writel(hisi_dpe->ch_defaults.dfc_bitext,
+		       dfc_base + DFC_BITEXT_CTL);
+	}
+
+	/* No source-rectangle masking, stretching or tiling on the primary plane */
+	writel(0, dma_base + DMA_MASK0);
+	writel(0, dma_base + DMA_MASK1);
+	writel(0, dma_base + DMA_STRETCH_STRIDE0);
+	writel(0, dma_base + DMA_TILE_SCRAM);
+
+	{
+		u32 x0 = p->src_x;
+		u32 x1 = x0 + p->src_w - 1;
+
+		writel(x0 * p->cpp / DMA_ALIGN_BYTES, dma_base + DMA_OFT_X0);
+		writel(p->src_y, dma_base + DMA_OFT_Y0);
+		writel(x1 * p->cpp / DMA_ALIGN_BYTES, dma_base + DMA_OFT_X1);
+		writel(p->src_y + p->src_h - 1, dma_base + DMA_OFT_Y1);
+	}
+	writel(hisi_dpe->ch_defaults.dma_stretch_vrt,
+	       dma_base + DMA_STRETCH_SIZE_VRT);
+	{
+		u32 ctrl = readl(dma_base + DMA_CTRL);
+
+		ctrl &= ~(BIT(1) | (0x1f << 3) | BIT(8) | (0x7 << 9) |
+			  BIT(12) | BIT(17));
+		/* mmu_enable = 0 (physical address path), format in bits [7:3] */
+		ctrl |= (p->hw_fmt << 3);
+		writel(ctrl, dma_base + DMA_CTRL);
+	}
+	writel(p->addr, dma_base + DMA_DATA_ADDR0);
+	writel(p->stride / DMA_ALIGN_BYTES, dma_base + DMA_STRIDE0);
+	/*
+	 * Restore the registers CH_REG_DEFAULT reset above and the ones the
+	 * bootloader had already configured (vendor rdma_set_reg writes the
+	 * whole snapshot).  CH_CTL keeps bits [15:12] = 0xf000 from the
+	 * bootloader and only sets the enable bit; writing a bare 0x1 after a
+	 * reset corrupts the channel.
+	 */
+	writel(hisi_dpe->ch_defaults.dma_ch_rd_shadow, dma_base + CH_RD_SHADOW);
+	writel(hisi_dpe->ch_defaults.dma_buf_ctrl, dma_base + DMA_BUF_CTRL);
+	writel(hisi_dpe->ch_defaults.dma_ch_ctl | BIT(0), dma_base + CH_CTL);
+
+	/* OV8 block-level registers */
+	writel(0x1, ovl_base + OV8_REG_DEFAULT);
+	writel(0x0, ovl_base + OV8_REG_DEFAULT);
+	writel(hisi_dpe->ch_defaults.ovl_blkdbg, ovl_base + OV8_BLOCK_DBG);
+	writel(0x7FFF << 16, ovl_base + OV8_BLOCK_SIZE);
+
+	/* OVL base */
+	writel(0x00000000, ovl_base + OV_BG_COLOR_RGB);
+	writel(hisi_dpe->ch_defaults.ovl_bg_a, ovl_base + OV_BG_COLOR_A);
+	writel(DSS_HEIGHT(p->crtc_h) << 16 | DSS_WIDTH(p->crtc_w),
+	       ovl_base + OV_SIZE);
+	writel(0, ovl_base + OV_DST_STARTPOS);
+	writel(DSS_HEIGHT(p->crtc_h) << 16 | DSS_WIDTH(p->crtc_w),
+	       ovl_base + OV_DST_ENDPOS);
+	writel(0x10001, ovl_base + OV_GCFG);
+
+	/* OVL layer 0 */
+	writel(0, ovl_base + OV_LAYER0_POS);
+	writel(DSS_HEIGHT(p->crtc_y + p->crtc_h) << 16 |
+	       DSS_WIDTH(p->crtc_x + p->crtc_w),
+	       ovl_base + OV_LAYER0_SIZE);
+	writel(OV_LAYER0_ALPHA_MODE_BLEND,
+	       ovl_base + OV_LAYER0_ALPHA_MODE);
+	writel(hisi_dpe->ch_defaults.ovl_alpha_a,
+	       ovl_base + OV_LAYER0_ALPHA_A);
+	writel(0, ovl_base + OV_LAYER0_PATTERN_RGB);
+	writel(BIT_OVL_LAYER_ENABLE, ovl_base + OV_LAYER0_CFG);
+	writel(p->crtc_y << 16 | p->crtc_x,
+	       ovl_base + OV_LAYER0_PSPOS);
+	writel(hisi_dpe->ch_defaults.ovl_pepos,
+	       ovl_base + OV_LAYER0_PEPOS);
+
+	/* Route read channel D2 (6) to OVL0 layer 0 */
+	dpe_update_bits(hisi_dpe->dss_base,
+			DSS_MCTRL_SYS_OFFSET + MCTL_RCH_OV0_SEL,
+			0xff, 0x6e);
+
+	/* MCTL mutexes */
+	dpe_write(hisi_dpe->dss_base,
+		  DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_MUTEX_ITF, 0x1);
+	dpe_write(hisi_dpe->dss_base,
+		  DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_MUTEX_DBUF, 0x1);
+	dpe_write(hisi_dpe->dss_base,
+		  DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_MUTEX_OV, 0x1);
+
+	/* RCH6 output enable / start line / channel flush handshake */
+	dpe_write(hisi_dpe->dss_base,
+		  DSS_MCTRL_SYS_OFFSET + MCTL_RCH6_OV_OEN, 0x102);
+	dpe_write(hisi_dpe->dss_base,
+		  DSS_MCTRL_SYS_OFFSET + MCTL_RCH6_STARTY, 0x0);
+	dpe_write(hisi_dpe->dss_base, DSS_MCTRL_SYS_OFFSET + MCTL_RCH6_FLUSH_EN,
+		  0x1);
+
+	dpe_write(hisi_dpe->dss_base, DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_TOP, 0x2);
+	dpe_write(hisi_dpe->dss_base, DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_DBG,
+		  0xB13A00);
+
+	/*
+	 * Request the MCTL flush handshake for OVL0 (vendor: ov_flush_en=0xd)
+	 * so the hardware commits the staged shadow configuration to the
+	 * active registers on unlock, then release the mutex.
+	 */
+	dpe_write(hisi_dpe->dss_base, DSS_MCTRL_SYS_OFFSET + MCTL_OV0_FLUSH_EN,
+		  0xd);
+	dpe_update_bits(hisi_dpe->dss_base + DSS_MCTRL_CTL0_OFFSET,
+			MCTL_CTL_MUTEX, BIT(0), 0);
+
+	dev_info(&hisi_dpe->pdev->dev,
+		 "after unlock: ADDR=%x CH_CTL=%x FL=%x/%x FLST=%x MUTEX=%x MUTEXST=%x\n",
+		 readl(dma_base + DMA_DATA_ADDR0), readl(dma_base + CH_CTL),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_SYS_OFFSET + MCTL_RCH6_FLUSH_EN),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_SYS_OFFSET + MCTL_OV0_FLUSH_EN),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_FLUSH_STATUS),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_MUTEX),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_MUTEX_STATUS));
+
+	/* Vendor single_frame_update(): re-write LDI_EN after the unlock. */
+	dpe_update_bits(hisi_dpe->dss_base, DSS_LDI0_OFFSET + LDI_CTRL,
+			LDI_EN, LDI_EN);
+	return 0;
+}
+
+static bool hisi_dpe_plane_same(const struct hisi_dpe_plane_params *a,
+				const struct hisi_dpe_plane_params *b)
+{
+	return a->valid == b->valid && a->addr == b->addr &&
+	       a->stride == b->stride && a->drm_fmt == b->drm_fmt &&
+	       a->hw_fmt == b->hw_fmt && a->cpp == b->cpp &&
+	       a->src_x == b->src_x && a->src_y == b->src_y &&
+	       a->src_w == b->src_w && a->src_h == b->src_h &&
+	       a->crtc_x == b->crtc_x && a->crtc_y == b->crtc_y &&
+	       a->crtc_w == b->crtc_w && a->crtc_h == b->crtc_h;
+}
+
 static void hisi_dpe_plane_atomic_update(struct drm_plane *plane,
 					 struct drm_atomic_commit *state)
 {
@@ -75,13 +319,7 @@ static void hisi_dpe_plane_atomic_update(struct drm_plane *plane,
 		to_hisi_dpe_crtc(new_state->crtc);
 	struct drm_framebuffer *fb = new_state->fb;
 	struct drm_gem_dma_object *obj;
-	const struct hisi_dpe_dfc_format *dfc_fmt;
 	u32 stride, addr, fmt;
-	void __iomem *dma_base;
-	void __iomem *ovl_base;
-	void __iomem *dfc_base;
-	void __iomem *mif_base;
-	void __iomem *aif_base;
 
 	if (!fb || !new_state->crtc)
 		return;
@@ -105,329 +343,57 @@ static void hisi_dpe_plane_atomic_update(struct drm_plane *plane,
 	addr = obj->dma_addr + (new_state->src_y >> 16) * stride;
 	fmt = hisi_dpe_get_hw_format(fb->format->format);
 
-	dma_base = hisi_dpe->dss_base + DSS_RCH_VG0_DMA_OFFSET;
-	dfc_base = hisi_dpe->dss_base + DSS_RCH_VG0_DFC_OFFSET;
-	mif_base = hisi_dpe->dss_base + DSS_MIF_VG0_OFFSET;
-	aif_base = hisi_dpe->dss_base + DSS_AIF0_VG0_OFFSET;
-	ovl_base = hisi_dpe->dss_base + DSS_OVL0_OFFSET;
+	hisi_dpe->plane.addr = addr;
+	hisi_dpe->plane.stride = stride;
+	hisi_dpe->plane.drm_fmt = fb->format->format;
+	hisi_dpe->plane.hw_fmt = fmt;
+	hisi_dpe->plane.cpp = fb->format->cpp[0];
+	hisi_dpe->plane.src_x = new_state->src_x >> 16;
+	hisi_dpe->plane.src_y = new_state->src_y >> 16;
+	hisi_dpe->plane.src_w = new_state->src_w >> 16;
+	hisi_dpe->plane.src_h = new_state->src_h >> 16;
+	hisi_dpe->plane.crtc_x = new_state->crtc_x;
+	hisi_dpe->plane.crtc_y = new_state->crtc_y;
+	hisi_dpe->plane.crtc_w = new_state->crtc_w;
+	hisi_dpe->plane.crtc_h = new_state->crtc_h;
+	hisi_dpe->plane.valid = true;
 
 	/*
-	 * AIF (AXI interface) channel control. Android's hisi_dss_aif_ch_config()
-	 * writes axi_sel into bit 0 of AIF_CH_CTL on every used channel; for the
-	 * primary panel (ovl_idx DSS_OVL0) that is AXI_CHN0 = 0, which is also the
-	 * register's reset value. Write it explicitly so the channel is not left
-	 * pointing at whichever AXI port a previous framebuffer left selected.
+	 * The first commit runs before the CRTC/bridges are enabled (LDI is
+	 * still off), so MCTL has no frame boundary to commit on.  Defer the
+	 * hardware programming to hisi_dpe_flush_work(), which replays it once
+	 * LDI/DSI/panel are live.  Later commits program the pipeline directly.
 	 */
-	dpe_update_bits(aif_base, AIF_CH_CTL, BIT(0), 0);
-
-	/*
-	 * MIF (memory interface) for the VG0 read channel, i.e. MIF channel 2.
-	 * hisi_dss_mif_on() enables the MIF block and then every channel's
-	 * MIF_CTRL0; hisi_dss_mif_config() then fills MIF_CTRL1..5 for the layer.
-	 * The primary plane runs with img.mmu_enable = 1 (see
-	 * hisi_overlay_online.c), which takes the mmu_enable != 0 branch: bit 5 of
-	 * MIF_CTRL1 is cleared, and for an unrotated, unstretched, untiled layer
-	 * hisi_dss_mif_get_invalid_sel() returns 0, so bits [11:10] stay 0, bit 19
-	 * is set, and MIF_CTRL2..5 stay at their hisi_dss_mif_init() defaults of 0.
-	 */
-	dpe_write(mif_base, MIF_CTRL0, 0x1);
-	dpe_write(mif_base, MIF_CTRL1, 0x80000);
-	dpe_write(mif_base, MIF_CTRL2, 0x0);
-	dpe_write(mif_base, MIF_CTRL3, 0x0);
-	dpe_write(mif_base, MIF_CTRL4, 0x0);
-	dpe_write(mif_base, MIF_CTRL5, 0x0);
-
-	DRM_DEBUG_ATOMIC("plane update: src=(%d,%d)-%dx%d crtc=(%d,%d)-%dx%d fmt=0x%x\n",
-			 new_state->src_x >> 16, new_state->src_y >> 16,
-			 new_state->src_w >> 16, new_state->src_h >> 16,
-			 new_state->crtc_x, new_state->crtc_y,
-			 new_state->crtc_w, new_state->crtc_h, fmt);
-
-	dfc_fmt = hisi_dpe_get_dfc_format(fb->format->format);
-	if (dfc_fmt) {
-		/*
-		 * DFC (display format converter). Android programs this block on
-		 * every layer in hisi_dss_rdfc_config(), between the DMA and MIF
-		 * writes in hisi_dss_module_set_regs(). The DMA block above reads
-		 * the framebuffer in its own encoding; the DFC re-packs it into the
-		 * channel order the rest of the pipeline (and the panel) expects,
-		 * which is the only place the R/B swap the byte orders below need
-		 * can be expressed. Without it the panel shows swapped red/blue.
-		 */
-		writel(DSS_HEIGHT(new_state->crtc_h) |
-		       (DSS_WIDTH(new_state->crtc_w) << 16),
-		       dfc_base + DFC_DISP_SIZE);
-		/*
-		 * DFC_PIX_IN_NUM is 1 only for the <= 16bpp formats, where the
-		 * converter packs two pixels per beat; the primary plane's usual
-		 * XRGB8888/ARGB8888 take 0. Mirrors
-		 * dfc_pix_in_num = (dfc_bpp <= 2) ? 0x1 : 0x0.
-		 */
-		writel((fb->format->cpp[0] <= 2) ? 1 : 0, dfc_base + DFC_PIX_IN_NUM);
-		/*
-		 * DFC_DISP_FMT carries the DFC pixel format in bits [3:1] plus the
-		 * U/V and R/B swap bits in bits 6 and 7. Android computes exactly
-		 * ((dfc_fmt << 1) | (uv_swap << 6) | (rb_swap << 7)); the primary
-		 * plane is never YUV, so uv_swap is always 0 here.
-		 */
-		writel((dfc_fmt->hw_format << 1) |
-		       (dfc_fmt->rb_swap << 7),
-		       dfc_base + DFC_DISP_FMT);
-		/* No clipping: the plane covers the whole framebuffer. */
-		writel(0x0, dfc_base + DFC_CLIP_CTL_HRZ);
-		writel(0x0, dfc_base + DFC_CLIP_CTL_VRZ);
-		/*
-		 * DFC_CTL_CLIP_EN stays 1 even when nothing is clipped - Android
-		 * carries a FIX_BUG comment on the else branch that sets it
-		 * unconditionally.
-		 */
-		writel(0x1, dfc_base + DFC_CTL_CLIP_EN);
-		writel(0x1, dfc_base + DFC_ICG_MODULE);
-		writel(0x0, dfc_base + DFC_DITHER_ENABLE);
-		writel(0x0, dfc_base + DFC_PADDING_CTL);
-		writel(0x3, dfc_base + DFC_BITEXT_CTL);
+	if (hisi_dpe->display_live) {
+		if (!hisi_dpe->programmed_valid ||
+		    !hisi_dpe_plane_same(&hisi_dpe->plane,
+					 &hisi_dpe->programmed)) {
+			if (!hisi_dpe_plane_program(hisi_dpe)) {
+				hisi_dpe->programmed = hisi_dpe->plane;
+				hisi_dpe->programmed_valid = true;
+			}
+		}
 	}
 
-	/* DMA channel: CH_REG_DEFAULT reset */
-	writel(0x1, dma_base + CH_REG_DEFAULT);
-	writel(0x0, dma_base + CH_REG_DEFAULT);
-
-	/*
-	 * DMA source window. The DMA engine walks the framebuffer from
-	 * (OFT_X0, OFT_Y0) to (OFT_X1, OFT_Y1), all in pixel units and inclusive of
-	 * the far corner, so these describe the *read* rectangle rather than the
-	 * displayed one - the OVL layer geometry below scales it onto the CRTC.
-	 * Android's equivalent is
-	 *	oft_x0 = aligned_rect.left / aligned_pixel
-	 *	oft_y0 = aligned_rect.top
-	 *	oft_x1 = aligned_rect.right / aligned_pixel
-	 *	oft_y1 = aligned_rect.bottom
-	 * because the hardware wants X offsets in 16-byte beats, not pixels.
-	 * Compute them from the byte offset instead of dividing the pixel
-	 * coordinate by DMA_ALIGN_BYTES / cpp: the latter is only equivalent
-	 * for 16/32bpp and truncates incorrectly for 24bpp, where 16/3 is not
-	 * an integer.  atomic_check() guarantees the start is beat-aligned.
-	 * Y offsets are in lines (no division).  aligned_rect.bottom =
-	 * bottom - DSS_HEIGHT(h), i.e. top + h - 1.
-	 */
-	{
-		u32 cpp = new_state->fb->format->cpp[0];
-		u32 x0 = new_state->src_x >> 16;
-		u32 x1 = x0 + (new_state->src_w >> 16) - 1;
-
-		writel(x0 * cpp / DMA_ALIGN_BYTES, dma_base + DMA_OFT_X0);
-		writel(new_state->src_y >> 16, dma_base + DMA_OFT_Y0);
-		writel(x1 * cpp / DMA_ALIGN_BYTES, dma_base + DMA_OFT_X1);
-		writel((new_state->src_y >> 16) + (new_state->src_h >> 16) - 1,
-		       dma_base + DMA_OFT_Y1);
-	}
-	/*
-	 * DMA_STRETCH_SIZE_VRT carries only a vertical height in bits [18:0]
-	 * (Android writes DSS_HEIGHT(h), or stretched_line_num << 13 above it when
-	 * line-stretching); the width has no field here, so packing it into bits
-	 * [31:16] both shifts the height into an ignored range and sets a bogus
-	 * stretched-line count. We never stretch, so just the height. Mirrors
-	 * hisi_dss_rdma_config().
-	 */
-	writel(DSS_HEIGHT(new_state->src_h >> 16),
-	       dma_base + DMA_STRETCH_SIZE_VRT);
-	/*
-	 * DMA channel control. The pixel format lives in bits [7:3] of DMA_CTRL
-	 * (soc_dss_interface.h DMA_CTRL, written by both the generic and the
-	 * Kirin970 paths of hisi_dss_rdma_config() with
-	 * set_bits32(dma->ctrl, rdma_format, 5, 3)). Shifting by any other amount
-	 * hands the DMA engine an unknown format and it reads the framebuffer
-	 * with the wrong pixel packing.
-	 *
-	 * Bit 8 is mmu_enable, and it has to agree with the MIF_CTRL1 branch
-	 * programmed above: Android's primary framebuffer layer sets
-	 * img.mmu_enable = 1 unconditionally (hisi_overlay_online.c:233), which
-	 * produces DMA_CTRL[8] = 1 together with MIF_CTRL1 = 0x80000 (the
-	 * mmu_enable != 0 branch of hisi_dss_mif_config(), bit 5 clear / bit 19
-	 * set). Splitting the two - one for the MMU, one not - leaves the
-	 * DMA/MIF pair describing two different address paths.
-	 *
-	 * The DSS SMMU itself is put in global bypass by
-	 * hisi_dpe_inner_clk_enable() so that the physical address handed over
-	 * by drm_gem_dma_helper passes through untranslated.
-	 */
-	writel((fmt << 3) | BIT(8), dma_base + DMA_CTRL);
-	writel(addr, dma_base + DMA_DATA_ADDR0);
-	/*
-	 * DMA_STRIDE0 does not take the byte stride: the hardware wants the
-	 * stride in 16-byte units, so Android writes
-	 * rdma_stride / DMA_ALIGN_BYTES (DMA_ALIGN_BYTES = 128 / 8 = 16) into
-	 * bits [15:0], with the interleave count in bits [19:16]. Passing the raw
-	 * byte count makes the DMA engine step 16x too far between rows and the
-	 * panel shows a sheared/tiled image. Mirrors hisi_dss_rdma_config().
-	 */
-	writel(stride / DMA_ALIGN_BYTES, dma_base + DMA_STRIDE0);
-	/* Release shadow read */
-	writel(0x1, dma_base + CH_RD_SHADOW);
-	/* Enable DMA channel: bit0 = enable */
-	writel(0x1, dma_base + CH_CTL);
-
-	/*
-	 * OV8 block-level registers, written on every frame by
-	 * hisi_dss_ovl_set_reg() for any non-OVL3 index on Kirin 970: the shadow
-	 * register is pulsed 1 then 0 to commit the block, BLOCK_DBG selects the
-	 * AXI port, and BLOCK_SIZE carries the OV block height in bits [30:16]
-	 * (hisi_dss_ovl_base_config() computes ov_block_rect.y + DSS_HEIGHT(h)).
-	 */
-	writel(0x1, ovl_base + OV8_REG_DEFAULT);
-	writel(0x0, ovl_base + OV8_REG_DEFAULT);
-	writel(0x4, ovl_base + OV8_BLOCK_DBG);
-	writel(DSS_HEIGHT(new_state->crtc_y + new_state->crtc_h) << 16,
-	       ovl_base + OV8_BLOCK_SIZE);
-
-	/*
-	 * OVL: destination window.  Android's register layout puts width (or
-	 * x) in bits [14:0] and height (or y) in bits [30:16] - see
-	 * hisi_dss_ovl_base_config() ovl_size computation and the
-	 * OV_LAYER0_* helpers in hisi_overlay_utils.c:4554/4688/4718.
-	 */
-	writel(DSS_HEIGHT(new_state->crtc_h) << 16 | DSS_WIDTH(new_state->crtc_w),
-	       ovl_base + OV_SIZE);
-	writel(0, ovl_base + OV_DST_STARTPOS);
-	writel(DSS_HEIGHT(new_state->crtc_h) << 16 | DSS_WIDTH(new_state->crtc_w),
-	       ovl_base + OV_DST_ENDPOS);
-	/*
-	 * OV_GCFG: Android sets both bit 0 and bit 16 from hisi_dss_ovl_base_config()
-	 * (ovl_gcfg = set_bits32(..., 0x1, 1, 0); ... 0x1, 1, 16).
-	 */
-	writel(0x10001, ovl_base + OV_GCFG);
-
-	/*
-	 * OV layer 0 geometry. Both OV_LAYER0_SIZE and OV_LAYER0_PEPOS hold the
-	 * *destination* rectangle's end corner, not the source rectangle's size:
-	 * Android computes DSS_WIDTH(dst_rect.x + dst_rect.w) and
-	 * DSS_HEIGHT(dst_rect.y + dst_rect.h). They only coincide with the source
-	 * dimensions when the plane is unscaled and its dst origin is 0, which is
-	 * all the atomic_check above allows today, but using crtc_* keeps the
-	 * intent right and matches hisi_dss_ovl_layer_config().
-	 */
-	writel(0, ovl_base + OV_LAYER0_POS);
-	writel(DSS_HEIGHT(new_state->crtc_y + new_state->crtc_h) << 16 |
-	       DSS_WIDTH(new_state->crtc_x + new_state->crtc_w),
-	       ovl_base + OV_LAYER0_SIZE);
-	/*
-	 * Layer 0 blend. OV_LAYER0_ALPHA_MODE (0x50) is the *blend mode* register
-	 * on this SoC, not a plain alpha value: the Kirin 970 OVL is the 8-layer
-	 * "OV" block, where the same register is called ALPHA_MODE. Writing 0xFF
-	 * here sets all eleven mode fields at once, which is not a valid blend
-	 * mode and yields a blank or garbled image. An opaque layer with no
-	 * per-pixel alpha uses DSS_BLEND_FIX_PER17, 0x01004000, and its global
-	 * alpha goes into the separate OV_LAYER0_ALPHA_A (0x54) as
-	 * (0xFF * 4) | ((0xFF * 4) << 16) = 0x03FC03FC. Mirrors
-	 * hisi_dss_ovl_layer_config().
-	 */
-	writel(OV_LAYER0_ALPHA_MODE_BLEND,
-	       ovl_base + OV_LAYER0_ALPHA_MODE);
-	writel(OV_LAYER0_ALPHA_A_FULL,
-	       ovl_base + OV_LAYER0_ALPHA_A);
-	/*
-	 * No colour-key / dim pattern, and the layer reads from the DMA channel
-	 * rather than a constant colour (BIT_OVL_LAYER_SRC_CFG, bit 8, stays 0).
-	 * Mirrors the else branch of hisi_dss_ovl_layer_config().
-	 */
-	writel(0, ovl_base + OV_LAYER0_PATTERN_RGB);
-	writel(BIT_OVL_LAYER_ENABLE, ovl_base + OV_LAYER0_CFG);
-	/* Layer 0 src/dst pos (PSPOS = layer origin, PEPOS = far corner;
-	 * x in low 16 bits, y in high 16 bits per Android layout)
-	 */
-	writel(new_state->crtc_y << 16 | new_state->crtc_x,
-	       ovl_base + OV_LAYER0_PSPOS);
-	writel(DSS_HEIGHT(new_state->crtc_y + new_state->crtc_h) << 16 |
-	       DSS_WIDTH(new_state->crtc_x + new_state->crtc_w),
-	       ovl_base + OV_LAYER0_PEPOS);
-
-	/*
-	 * Route the VIGOR0 read channel to OVL0. Without this the channel feeds no
-	 * overlay and nothing reaches the panel.
-	 *
-	 * MCTL_RCH_OV0_SEL is a 32-bit register holding one 4-bit field per OVL
-	 * layer, and Android fills two of them:
-	 *   - hisi_dss_mctl_ov_config()  writes the "ov base pattern" 0xE into
-	 *     bits [3:0], the layer-0 slot's *base* selector;
-	 *   - hisi_dss_mctl_ch_config()  then writes the channel index into
-	 *     bits [7:4], the layer-0 slot's channel selector, as
-	 *     set_bits32(chn_ov_sel, chn_idx, 4, (layer_idx + 1) * 4).
-	 * VIGOR0 is DSS_RCHN_V0 = 2, so layer 0 needs 0xE | (2 << 4) = 0x2E.
-	 * Writing 0xE alone leaves bits [7:4] at 0, which selects channel 0
-	 * (DSS_RCHN_D2) - a channel this driver never programs - so the overlay
-	 * layer reads nothing and the panel stays blank.
-	 */
-	dpe_write(hisi_dpe->dss_base, DSS_MCTRL_SYS_OFFSET + MCTL_RCH_OV0_SEL,
-		  0xE | (DSS_RCHN_V0 << 4));
-
-	/*
-	 * MCTL mutexes. hisi_dss_mctl_ov_config() takes the OVL mutex for the
-	 * interface (OVL0 -> 1), the data buffer and the overlay itself, and
-	 * hisi_dss_mctl_ch_config() takes the per-channel mutex for VIGOR0
-	 * (MCTL RCH2) so the channel can hold the OVL while it streams. Without
-	 * the RCH2 mutex the flush below has nothing to arbitrate against and the
-	 * frame can be dropped mid-scanout.
-	 */
-	dpe_write(hisi_dpe->dss_base,
-		  DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_MUTEX_ITF, 0x1);
-	dpe_write(hisi_dpe->dss_base,
-		  DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_MUTEX_DBUF, 0x1);
-	dpe_write(hisi_dpe->dss_base,
-		  DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_MUTEX_OV, 0x1);
-	dpe_write(hisi_dpe->dss_base,
-		  DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_MUTEX_RCH2, 0x1);
-
-	/*
-	 * MCTL_RCH2_OV_OEN: output-enable bitmask telling the MCTL which OVL
-	 * this read channel composes into. hisi_dss_mctl_ch_config() sets
-	 * chn_ov_oen = 0x100 << ovl_idx for the primary panel; OVL0 is
-	 * index 0 so the value is 0x100 (bit 8). Without this the channel's
-	 * output is never enabled at the MCTL level and nothing reaches the
-	 * data buffer.
-	 */
-	dpe_write(hisi_dpe->dss_base,
-		  DSS_MCTRL_SYS_OFFSET + MCTL_RCH2_OV_OEN, 0x100);
-
-	/*
-	 * Flush the pipeline. Each block has its own flush-enable register under
-	 * DSS_MCTRL_SYS_OFFSET (see g_dss_module_base[][MODULE_MCTL_CHN_FLUSH_EN]
-	 * and hisi_dss_mctl_sys_set_reg in the Android driver). VIGOR0 is MCTL
-	 * RCH2, so it flushes via MCTL_RCH2_FLUSH_EN with value 0x1; OVL0 is the
-	 * first OVL block, and as the first block of the composition it flushes
-	 * with 0xd.
-	 *
-	 * MCTL_CTL_TOP is NOT in the SYS block: it belongs to the MCTL_CTL0 block
-	 * at DSS_MCTRL_CTL0_OFFSET (MCTL_CTL_TOP is 0x0050 into
-	 * g_dss_module_ovl_base[][MODULE_MCTL_BASE], which is DSS_MCTRL_CTL0_OFFSET
-	 * for OVL0). Writing it at DSS_MCTRL_SYS_OFFSET + 0x0050 instead hits
-	 * MCTL_SYS_CHN_OV_OEN0. Android writes 0x2 for the primary panel
-	 * (hisi_dss_mctl_ov_set_ctl_dbg_reg).
-	 */
-	dpe_write(hisi_dpe->dss_base, DSS_MCTRL_SYS_OFFSET + MCTL_RCH2_FLUSH_EN,
-		  0x1);
-	dpe_write(hisi_dpe->dss_base, DSS_MCTRL_SYS_OFFSET + MCTL_OV0_FLUSH_EN,
-		  0xd);
-	dpe_write(hisi_dpe->dss_base, DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_TOP, 0x2);
-	/*
-	 * MCTL_CTL_DBG selects the command-list vs. immediate (non-cmdlist) path
-	 * and the primary-vs-external panel; mainline always runs the immediate
-	 * primary path, matching the non-cmdlist PRIMARY_PANEL_IDX branch of
-	 * hisi_dss_mctl_ov_set_ctl_dbg_reg().
-	 */
-	dpe_write(hisi_dpe->dss_base, DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_DBG,
-		  0xB13A00);
+	dev_info_once(&hisi_dpe->pdev->dev,
+		      "plane: %ux%u fmt=%08x addr=%08x stride=%u\n",
+		      fb->width, fb->height, fb->format->format, addr, stride);
 }
 
 void hisi_dpe_plane_disable(struct hisi_dpe_device *hisi_dpe)
 {
+	hisi_dpe->plane.valid = false;
+	hisi_dpe->display_live = false;
+	hisi_dpe->programmed_valid = false;
 	if (!READ_ONCE(hisi_dpe->power_on))
 		return;
 
 	/* Disable OV layer 0 */
 	writel(0, hisi_dpe->dss_base + DSS_OVL0_OFFSET + OV_LAYER0_CFG);
 
-	/* Disable DMA channel */
-	writel(0, hisi_dpe->dss_base + DSS_RCH_VG0_DMA_OFFSET + CH_CTL);
+	/* Disable DMA channel without losing the bootloader's CH_CTL bits */
+	dpe_update_bits(hisi_dpe->dss_base, DSS_RCH_D2_DMA_OFFSET + CH_CTL,
+			BIT(0), 0);
 }
 
 static void hisi_dpe_plane_atomic_disable(struct drm_plane *plane,

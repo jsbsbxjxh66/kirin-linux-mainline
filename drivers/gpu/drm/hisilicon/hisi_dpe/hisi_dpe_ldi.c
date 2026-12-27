@@ -80,7 +80,7 @@ void hisi_dpe_ldi_set_mode(struct hisi_dpe_device *hisi_dpe,
 	 * LDI_EN out from under the enable path.
 	 */
 	val = readl(ldi_base + LDI_CTRL);
-	val &= ~(((u32)LDI_BPP_MASK << LDI_BPP_POS) | BIT(13));
+	val &= ~(((u32)LDI_BPP_MASK << LDI_BPP_POS) | BIT(13) | LDI_EN);
 	val |= LDI_BPP_RGB888 << LDI_BPP_POS;
 	writel(val, ldi_base + LDI_CTRL);
 
@@ -113,6 +113,12 @@ void hisi_dpe_ldi_set_mode(struct hisi_dpe_device *hisi_dpe,
 	/* Set normal work mode */
 	writel(0x1, ldi_base + LDI_WORK_MODE);
 
+	/* Video panel: do not mask frames (itf_ctrl_config in Android) */
+	writel(0x0, ldi_base + LDI_FRM_MSK);
+
+	/* Vendor init_ifbc() always clears LDI_VESA_CLK_SEL for non-DSC panels */
+	writel(0x0, ldi_base + LDI_VESA_CLK_SEL);
+
 	/* DSI video mode: CMD_MOD_CTRL = 0x2 for video */
 	writel(0x2, ldi_base + LDI_DSI_CMD_MOD_CTRL);
 
@@ -141,10 +147,18 @@ void hisi_dpe_ldi_enable(struct hisi_dpe_device *hisi_dpe)
 	val |= LDI_EN;
 	writel(val, ldi_base + LDI_CTRL);
 
-	/* Enable LDI clock */
-	writel(0x1, ldi_base + LDI_CLK_EN);
+	/*
+	 * Do not touch LDI_CLK_EN: the bootloader leaves it at 0xffffffff and
+	 * vendor init_ldi() never writes it.  Writing 1 here clears bits 1..31
+	 * of the internal LDI sub-block clock-enable mask.
+	 */
 
-	DRM_DEBUG_ATOMIC("LDI enabled\n");
+	DRM_INFO("LDI enabled: CTRL=0x%x FRM_MSK=0x%x MCTL_CTL0=0x%x CLKEN=0x%x\n",
+		 readl(ldi_base + LDI_CTRL),
+		 readl(ldi_base + LDI_FRM_MSK),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_CTL0_OFFSET +
+		       MCTL_CTL_EN),
+		 readl(ldi_base + LDI_CLK_EN));
 }
 
 void hisi_dpe_ldi_disable(struct hisi_dpe_device *hisi_dpe)
@@ -159,9 +173,6 @@ void hisi_dpe_ldi_disable(struct hisi_dpe_device *hisi_dpe)
 	val = readl(ldi_base + LDI_CTRL);
 	val &= ~LDI_EN;
 	writel(val, ldi_base + LDI_CTRL);
-
-	/* Disable LDI clock */
-	writel(0x0, ldi_base + LDI_CLK_EN);
 
 	DRM_DEBUG_ATOMIC("LDI disabled\n");
 }

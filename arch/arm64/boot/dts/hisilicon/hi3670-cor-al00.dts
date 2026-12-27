@@ -8,8 +8,11 @@
  *   GPU:         Mali-G72 MP12
  *   RAM:         4GB LPDDR4X
  *   Storage:     128GB UFS 2.1 (Hynix H28S7Q302BMR)
- *   Display:     6.3" 1080x2340 LCD, MIPI DSI Video mode, BOE FT8719
- *   Touch:       FocalTech FTS on SPI3
+ *   Display:     6.3" 1080x2340 LCD, MIPI DSI Video mode
+ *                Two screen variants exist: BOE TD4320 (current unit) and
+ *                BOE FT8719 (alternate). This DTS targets the TD4320 unit.
+ *   Touch:       Synaptics TCM (corn69130) on SPI3 (current TD4320 unit);
+ *                the alternate FT8719 screen variant uses FocalTech FTS
  *   WiFi/BT:     Hi1102 (SDIO WiFi, UART4 BT)
  *   NFC:         NXP PN551 on I2C3 (disabled on this SKU)
  *   USB:         Type-C, USB 2.0 OTG (DWC3 + FUSB302)
@@ -84,7 +87,7 @@
 			height = <2244>;
 			stride = <(1080 * 4)>;
 			format = "a8r8g8b8";
-			status = "okay";
+			status = "disabled";
 		};
 	};
 
@@ -978,7 +981,7 @@
 	 * Consumes the Hi3670 BL-PWM (see &blpwm override below) and turns
 	 * duty cycles into backlight brightness levels.
 	 *
-	 * The fitted panel (cor_vn2 boe_td4320) reports
+	 * The current unit's panel (cor_vn2 boe_td4320 variant) reports
 	 *   bl-min = <0x64>   = 100
 	 *   bl-max = <0x242c> = 9260
 	 *   bl-ic-ctrl-type = <0x0a> = BLPWM_MODE
@@ -1648,7 +1651,7 @@
  * Backlight device: consumes the BL-PWM above and turns duty cycles into
  * backlight brightness levels.
  *
- * The fitted panel (cor_vn2 boe_td4320) reports
+ * The current unit's panel (cor_vn2 boe_td4320 variant) reports
  *   bl-min = <0x64>   = 100
  *   bl-max = <0x242c> = 9260
  *   bl-ic-ctrl-type = <0x0a> = BLPWM_MODE
@@ -1704,17 +1707,19 @@
 
 	panel@0 {
 		/*
-		 * sys-fdt.dts's huawei,lcd_panel node reports
+		 * The Honor Play ships with two screen variants: BOE TD4320
+		 * and BOE FT8719. The current unit's sys-fdt.dts huawei,lcd_panel
+		 * node reports
 		 *   lcd_panel_type = "boe_td4320_6p3_1080p_video";
-		 * so the panel actually fitted to this SKU is the BOE TD4320,
-		 * not the FT8719 the driver was originally written for. The
-		 * two share the same 1080x2340 glass, 3 lanes, 562 Mbps data
-		 * rate and RGB888 format, but differ in porches, reset timing
-		 * and init sequence - hence the separate panel-hisi-td4320.c.
+		 * so the panel fitted to this unit is the BOE TD4320. Both
+		 * panels use the same 1080x2340 glass, 4 data lanes, 562 Mbps
+		 * data rate and RGB888 format, but differ in porches, reset
+		 * timing and init sequence - hence the separate drivers
+		 * panel-hisi-td4320.c (current unit) and panel-hisi-ft8719.c
+		 * (alternate screen variant).
 		 *
-		 * The Honour Play was built with both panel vendors across
-		 * revisions; if a unit turns up with the FT8719, change this
-		 * one compatible string to "hisi,ft8719".
+		 * If a unit turns up with the FT8719 panel, change this one
+		 * compatible string to "hisi,ft8719".
 		 *
 		 * The vendor prefix is "hisi", not "boe": upstream
 		 * drivers/gpu/drm/panel/panel-boe-td4320.c already binds
@@ -1806,11 +1811,12 @@
  * Enabled with the wiring the real device uses.  See hi3670.dtsi's spi3 node
  * for the register/clock/interrupt provenance and for why both clock names
  * must be present (the AMBA core hard-requires "apb_pclk" to read the
- * peripheral ID).  The controller binds pl022 and drives the panel as a
- * plain SSP/SPI master.
+ * peripheral ID).  The controller binds pl022 and drives the touch panel as
+ * a plain SSP/SPI master.
  *
- * The COR-AL00 panel carries a Synaptics Touch Controller Module (TCM), not
- * a FocalTech controller - the retail DTS describes it as
+ * The COR-AL00 has two screen variants with different touch controllers.
+ * The current unit (BOE TD4320 panel) uses a Synaptics Touch Controller
+ * Module (TCM, project corn69130); the retail DTS describes it as
  *
  *     synaptics_tcm@0 {
  *         compatible = "synaptics_tcm";
@@ -1827,6 +1833,11 @@
  * drivers/input/touchscreen/synaptics_tcm_spi.c, which speaks the TCM
  * protocol directly and loads the ramless part's firmware through the F$35
  * bootloader.
+ *
+ * The alternate screen variant (BOE FT8719) uses a FocalTech FTS touch
+ * controller instead; the mainline driver for it is
+ * drivers/input/touchscreen/focaltech_fts.c (compatible "focaltech,fts").
+ * This board DTS describes the current TD4320 + Synaptics TCM unit.
  *
  * Verified wiring (retail phandles):
  *   CS      GPIO147 / TP_SPI3_CS0_N  &gpio18 3 (software CS)
@@ -1855,7 +1866,9 @@
 	status = "okay";
 
 	/*
-	 * Synaptics TCM touchscreen (SPI3, CS0).
+	 * Synaptics TCM touchscreen (SPI3, CS0), fitted with the current
+	 * BOE TD4320 screen variant. The alternate FT8719 screen variant
+	 * uses FocalTech FTS instead (drivers/input/touchscreen/focaltech_fts.c).
 	 *
 	 * Ramless part: the driver loads ts/corn_synaptics_tcm_corn69130.img
 	 * into PMEM through the F$35 bootloader at probe and after resume,
@@ -1995,16 +2008,18 @@
  * Minimal bring-up configuration
  * ===========================================================================
  *
- * The LCD panel (BOE TD4320 via DPE/DSI + BL-PWM backlight), its SPI3
- * Synaptics TCM touch controller and the i2c4 bias IC are enabled for
- * panel/touch bring-up; every other peripheral node is switched off so the
+ * The current screen variant (BOE TD4320 via DPE/DSI + BL-PWM backlight),
+ * its SPI3 Synaptics TCM touch controller and the i2c4 bias IC are enabled
+ * for panel/touch bring-up. The alternate FT8719 screen variant uses
+ * panel-hisi-ft8719.c and focaltech_fts.c; every other peripheral node is
+ * switched off so the
  * board comes up with the smallest possible driver set.  What is kept alive:
  *
  *   /chosen/framebuffer@10600000  simplefb (early display)
  *   usb3_otg_bc (+ usb_phy, bc12), dwc3, i2c1/fusb302  USB Type-C
  *   ufs                                               root filesystem
- *   dpe + dsi0 + panel + blpwm/backlight              hisi,td4320 LCD
- *   spi3 (syna,tcm-spi) + i2c4 (rt4801 vsp/vsn)       touch + panel bias
+ *   dpe + dsi0 + panel + blpwm/backlight              hisi,td4320 LCD (current unit)
+ *   spi3 (syna,tcm-spi) + i2c4 (rt4801 vsp/vsn)       Synaptics TCM touch + panel bias
  *
  * Plus the SoC infrastructure those cannot work without: CPUs/GIC/timer/CCI,
  * the clock-reset and syscon providers (crg_ctrl, crg_rst, pctrl, pmuctrl,

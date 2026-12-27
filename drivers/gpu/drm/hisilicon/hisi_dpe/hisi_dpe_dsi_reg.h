@@ -71,9 +71,13 @@
 #define DSI_LPCLK_CONTCLKHS		BIT(1)
 
 /* DSI PHY reset bits */
+#define DSI_PHY_ENFORCEPLL		BIT(3)
 #define DSI_PHY_ENABLECLK		BIT(2)
 #define DSI_PHY_UNRSTZ			BIT(1)
 #define DSI_PHY_UNSHUTDOWNZ		BIT(0)
+
+/* DSI PHY mode register: 0 = D-PHY, 1 = C-PHY */
+#define DSI_PHY_MODE			0x00FC
 
 /* DSI PHY status bits */
 #define DSI_PHY_LOCK			BIT(0)
@@ -95,11 +99,14 @@
 #define DSI_HDR_WC(wc)			(((wc) & 0x0ffff) << 8)
 #define DSI_GEN_VID_LP_CMD		BIT(24)
 
-/* CMD_PKT_STATUS bits */
-#define DSI_CMD_FIFO_EMPTY		BIT(0)
-#define DSI_CMD_FIFO_BUSY		BIT(1)
+/* CMD_PKT_STATUS bits (Synopsys DWC DSI) */
+#define DSI_CMD_FIFO_EMPTY		BIT(0)	/* gen_cmd_empty */
+#define DSI_CMD_FIFO_FULL		BIT(1)	/* gen_cmd_full */
+#define DSI_GEN_PLD_W_EMPTY		BIT(2)	/* gen_pld_w_empty */
+#define DSI_GEN_PLD_W_FULL		BIT(3)	/* gen_pld_w_full */
 /* gen_pld_r_empty: set while the read-payload FIFO has nothing in it */
 #define DSI_GEN_PLD_R_EMPTY		BIT(4)
+#define DSI_GEN_RD_CMD_BUSY		BIT(6)
 
 /* DSI video mode types */
 enum dsi_video_mode_type {

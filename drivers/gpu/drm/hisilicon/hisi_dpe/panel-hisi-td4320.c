@@ -6,10 +6,11 @@
  * The compatible is "hisi,td4320", not "boe,td4320": the latter is already
  * taken upstream by drivers/gpu/drm/panel/panel-boe-td4320.c, which targets
  * the Xiaomi Redmi Note 7 and configures the same glass with 4 data lanes,
- * MIPI_DSI_MODE_VIDEO_BURST and its own init sequence. The COR-AL00 runs
- * this panel with 3 data lanes (hw,lcdkit-mipi-lane-nums = <0x03>), sync
- * pulses and the lcdkit sequence below, so the two must not be allowed to
- * bind to the same node.
+ * MIPI_DSI_MODE_VIDEO_BURST and its own init sequence. The COR-AL00 also
+ * runs this panel with 4 data lanes (hw,lcdkit-mipi-lane-nums = <0x03> is
+ * the lcdkit zero-based lane index, i.e. DSI_4_LANES), sync pulses and the
+ * lcdkit sequence below, so the two must not be allowed to bind to the
+ * same node.
  *
  * Copyright (c) 2024 HiSilicon Limited.
  */
@@ -41,6 +42,7 @@
 #define BOE_TD4320_PREPARE_IOVCC_MS	4	/* hw,lcdkit-delay-af-iovcc-on */
 #define BOE_TD4320_PREPARE_VSP_MS	2	/* hw,lcdkit-delay-af-vsp-on */
 #define BOE_TD4320_PREPARE_VSN_MS	2	/* hw,lcdkit-delay-af-vsn-on */
+#define BOE_TD4320_LP11_MS		10	/* hw,lcdkit-delay-af-lp11 */
 #define BOE_TD4320_RESET_HIGH1_MS	0	/* hw,lcdkit-lcd-rst-first-high */
 #define BOE_TD4320_RESET_LOW_MS		0	/* hw,lcdkit-lcd-rst-low */
 #define BOE_TD4320_RESET_HIGH2_MS	22	/* hw,lcdkit-lcd-rst-second-high */
@@ -164,13 +166,33 @@ static const struct drm_display_mode boe_td4320_mode = {
  * display-on. All the generic long writes go out in LP mode, so the low-power
  * GEN_VID_LP_CMD bit must be set in the host transfer.
  */
+/*
+ * The vendor lcdkit command list uses generic long writes (data type 0x29)
+ * for every register command, including the two-byte page-select writes.
+ * mipi_dsi_generic_write() would encode a two-byte payload as a generic
+ * short write instead, so issue the message directly with the long-write
+ * type to match the panel's expected packets byte for byte.
+ */
+static int boe_td4320_long_write(struct mipi_dsi_device *dsi,
+				 const u8 *buf, size_t len)
+{
+	struct mipi_dsi_msg msg = {
+		.channel = dsi->channel,
+		.type = MIPI_DSI_GENERIC_LONG_WRITE,
+		.tx_buf = buf,
+		.tx_len = len,
+	};
+
+	return dsi->host->ops->transfer(dsi->host, &msg);
+}
+
 static int boe_td4320_init(struct mipi_dsi_device *dsi)
 {
 	int ret;
 
 #define TD_LW(...) \
-	mipi_dsi_generic_write(dsi, (u8[]){ __VA_ARGS__ }, \
-			       sizeof((u8[]){ __VA_ARGS__ }))
+	boe_td4320_long_write(dsi, (const u8[]){ __VA_ARGS__ }, \
+			      sizeof((const u8[]){ __VA_ARGS__ }))
 
 	/* 1: DCS sleep out (0x11); the dtsi then waits 80 ms */
 	ret = mipi_dsi_dcs_exit_sleep_mode(dsi);
@@ -227,10 +249,12 @@ static int __boe_td4320_prepare(struct boe_td4320 *priv)
 		return 0;
 
 	/*
-	 * Hold the panel in reset while the rails come up, so that the reset
-	 * pulse below defines the whole startup edge. GPIO_ACTIVE_LOW means
-	 * logical 1 = physical LOW = in reset, logical 0 = physical HIGH =
-	 * out of reset.
+	 * Hold the panel in reset while the rails come up. GPIO_ACTIVE_LOW
+	 * means logical 1 = physical LOW = in reset, logical 0 = physical
+	 * HIGH = out of reset. The vendor lcdkit sequence keeps the reset
+	 * line low, waits delay-af-lp11 (10 ms), then releases it high and
+	 * waits hw,lcdkit-lcd-rst-second-high (22 ms) before sending the LP
+	 * init commands (which the DSI host now carries in command mode).
 	 */
 	if (priv->reset_gpio)
 		gpiod_set_value_cansleep(priv->reset_gpio, 1);
@@ -262,26 +286,50 @@ static int __boe_td4320_prepare(struct boe_td4320 *priv)
 		msleep(BOE_TD4320_PREPARE_VSN_MS);
 	}
 
-	/*
-	 * Hardware reset pulse: first-high / low / second-high, which for this
-	 * glass are 0/0/22 ms - the line just has to be held out of reset for
-	 * 22 ms after the rails are stable, with no negative pulse at all. With
-	 * GPIO_ACTIVE_LOW the pin's *physical* high is logical 0, so the lcdkit
-	 * high/low/high sequence becomes logical 0 / 1 / 0 and the line is
-	 * left out of reset.
-	 */
+	msleep(BOE_TD4320_LP11_MS);
+
 	if (priv->reset_gpio) {
-		gpiod_set_value_cansleep(priv->reset_gpio, 0);
-		msleep(BOE_TD4320_RESET_HIGH1_MS);
-		gpiod_set_value_cansleep(priv->reset_gpio, 1);
-		msleep(BOE_TD4320_RESET_LOW_MS);
 		gpiod_set_value_cansleep(priv->reset_gpio, 0);
 		msleep(BOE_TD4320_RESET_HIGH2_MS);
 	}
 
+	/*
+	 * The DSI host's pre_enable (called before this because the panel
+	 * sets prepare_prev_first) has put the host in command mode with the
+	 * HS clock stopped, which matches Android's mipi_dsi_on_sub1 ->
+	 * panel_init sequence. Send the DCS init list here, before the DSI
+	 * bridge's enable callback switches the link to video mode.
+	 */
+	ret = boe_td4320_init(priv->dsi);
+	if (ret) {
+		DRM_ERROR("BOE TD4320 init sequence failed: %d\n", ret);
+		if (priv->reset_gpio)
+			gpiod_set_value_cansleep(priv->reset_gpio, 1);
+		goto err_vsn;
+	}
+
+	/*
+	 * Diagnostic: read the panel's check register (hw,lcdkit-panel-check-
+	 * reg-command = DCS read 0x0a, expected 0x1c) while the link is still
+	 * in command mode. This verifies that the panel is powered, out of
+	 * reset and actually received the init/display-on sequence.
+	 */
+	{
+		u8 val = 0;
+		ssize_t rd;
+
+		rd = mipi_dsi_dcs_read(priv->dsi, 0x0a, &val, 1);
+		DRM_INFO("BOE TD4320 check reg 0x0a: ret=%zd val=0x%02x\n",
+			 rd, val);
+	}
+
 	priv->prepared = true;
+	DRM_INFO("BOE TD4320 panel initialized\n");
 	return 0;
 
+err_vsn:
+	if (priv->vsn)
+		regulator_disable(priv->vsn);
 err_vsp:
 	if (priv->vsp)
 		regulator_disable(priv->vsp);
@@ -320,15 +368,13 @@ static int __boe_td4320_unprepare(struct boe_td4320 *priv)
 
 static int __boe_td4320_enable(struct boe_td4320 *priv)
 {
-	int ret;
-
 	if (priv->enabled)
 		return 0;
 
-	ret = boe_td4320_init(priv->dsi);
-	if (ret)
-		return ret;
+	if (!priv->prepared)
+		return -EINVAL;
 
+	/* The init sequence was already sent from prepare() in command mode. */
 	priv->enabled = true;
 	return 0;
 }
@@ -477,9 +523,12 @@ static int boe_td4320_prepare(struct drm_panel *panel)
 
 	mutex_lock(&priv->lock);
 	ret = __boe_td4320_prepare(priv);
-	if (!ret)
-		schedule_delayed_work(&priv->esd_work,
-				      msecs_to_jiffies(BOE_TD4320_ESD_PERIOD_MS));
+	/*
+	 * Do not arm the ESD poller yet. The DCS readback path needs to be
+	 * validated separately; a failed read leaves the read command busy and
+	 * the current recovery action resets a working panel. Keep ESD
+	 * disabled until the read path is confirmed.
+	 */
 	mutex_unlock(&priv->lock);
 
 	return ret;
@@ -573,8 +622,10 @@ static int boe_td4320_probe(struct mipi_dsi_device *dsi)
 				     "failed to allocate panel\n");
 
 	/*
-	 * hw,lcdkit-mipi-lane-nums = <0x03>: three data lanes (plus the clock
-	 * lane), not four. hw,lcdkit-mipi-burst-mode = <0x02> is
+	 * hw,lcdkit-mipi-lane-nums = <0x03> is lcdkit's zero-based lane
+	 * index (DSI_4_LANES), i.e. four data lanes plus the clock lane -
+	 * also confirmed by the bootloader D-PHY log, which programs data
+	 * lane indices 0, 1, 3 and 4. hw,lcdkit-mipi-burst-mode = <0x02> is
 	 * DSI_BURST_SYNC_PULSES_1 (enum value 2). SYNC_PULSE is set so the
 	 * bridge's flag-to-VID_MODE_CFG mapping yields value 2, not 3.
 	 * hw,lcdkit-ldi-data-en-plr and hw,lcdkit-ldi-pixel-clk-plr are both 0,
@@ -584,7 +635,7 @@ static int boe_td4320_probe(struct mipi_dsi_device *dsi)
 	priv->dsi = dsi;
 	mutex_init(&priv->lock);
 	INIT_DELAYED_WORK(&priv->esd_work, boe_td4320_esd_work);
-	dsi->lanes = 3;
+	dsi->lanes = 4;
 	dsi->format = MIPI_DSI_FMT_RGB888;
 	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST |
 			  MIPI_DSI_MODE_VIDEO_SYNC_PULSE;
@@ -631,6 +682,14 @@ static int boe_td4320_probe(struct mipi_dsi_device *dsi)
 	 * the backlight device is never registered, so brightness stays
 	 * wherever the bootloader left it.
 	 */
+	/*
+	 * The DSI host must be initialised (PHY up, command mode) before the
+	 * panel reset/init sequence runs, exactly like Android's
+	 * mipi_dsi_on_sub1 sequence. Tell the panel-bridge core to call the
+	 * host's pre_enable before panel prepare.
+	 */
+	priv->panel.prepare_prev_first = true;
+
 	ret = drm_panel_of_backlight(&priv->panel);
 	if (ret && ret != -ENODEV)
 		return dev_err_probe(dev, ret, "failed to get backlight\n");

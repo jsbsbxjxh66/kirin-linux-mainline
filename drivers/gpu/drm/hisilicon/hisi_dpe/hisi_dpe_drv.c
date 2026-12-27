@@ -5,8 +5,11 @@
  * Copyright (c) 2024 HiSilicon Limited.
  */
 
+#include <linux/arm-smccc.h>
 #include <linux/clk.h>
+#include <linux/delay.h>
 #include <linux/component.h>
+#include <linux/io.h>
 #include <linux/math64.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -37,7 +40,7 @@
 
 static const struct hisi_dpe_format dpe_formats[] = {
 	{ DRM_FORMAT_RGB565,	DMA_PIXEL_FORMAT_RGB_565 },
-	{ DRM_FORMAT_XRGB8888,	DMA_PIXEL_FORMAT_XRGB_8888 },
+	{ DRM_FORMAT_XRGB8888,	DMA_PIXEL_FORMAT_ARGB_8888 },
 	{ DRM_FORMAT_ARGB8888,	DMA_PIXEL_FORMAT_ARGB_8888 },
 	{ DRM_FORMAT_XBGR8888,	DMA_PIXEL_FORMAT_XRGB_8888 },
 	{ DRM_FORMAT_ABGR8888,	DMA_PIXEL_FORMAT_ARGB_8888 },
@@ -54,7 +57,7 @@ static const struct hisi_dpe_format dpe_formats[] = {
  */
 static const struct hisi_dpe_dfc_format dpe_dfc_formats[] = {
 	{ DRM_FORMAT_RGB565,	DFC_PIXEL_FORMAT_RGB_565,	0 },
-	{ DRM_FORMAT_XRGB8888,	DFC_PIXEL_FORMAT_XBGR_8888,	0 },
+	{ DRM_FORMAT_XRGB8888,	DFC_PIXEL_FORMAT_ARGB_8888,	0 },
 	{ DRM_FORMAT_ARGB8888,	DFC_PIXEL_FORMAT_ABGR_8888,	0 },
 	{ DRM_FORMAT_XBGR8888,	DFC_PIXEL_FORMAT_XRGB_8888,	1 },
 	{ DRM_FORMAT_ABGR8888,	DFC_PIXEL_FORMAT_ARGB_8888,	1 },
@@ -153,10 +156,35 @@ void hisi_dpe_power_down(struct hisi_dpe_device *hisi_dpe)
  * for a 1080p primary panel on Kirin970; 554 MHz is the 4K/120Hz L3 rate and
  * would need a 0.80V vote.
  */
+/*
+ * Enable the Hi3670 ATF power-IP rails that sit under the display subsystem
+ * (media_subsys -> vivobus -> dsssubsys). The vendor display driver carries
+ * these as regulator_dsssubsys / regulator_media_subsys supplies; on this
+ * board the generic regulator-ip node is disabled, so ask the secure
+ * firmware directly with the same SMC used by drivers/regulator/
+ * hisi-ip-regulator.c. Without these rails the D-PHY registers can be
+ * accessed but the analog PHY state machine stays inert.
+ */
+static void hisi_dpe_power_ip_enable(struct device *dev)
+{
+	static const u32 ids[] = { 0, 1, 4 };
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(ids); i++) {
+		struct arm_smccc_res res;
+
+		arm_smccc_smc(0xc500fff0UL, ids[i], 1, 0, 0, 0, 0, 0, &res);
+		dev_info(dev, "power-ip %u enable: a0=0x%lx a1=0x%lx\n",
+			 ids[i], res.a0, res.a1);
+	}
+}
+
 static int hisi_dpe_runtime_resume(struct device *dev)
 {
 	struct hisi_dpe_device *hisi_dpe = dev_get_drvdata(dev);
 	int ret;
+
+	hisi_dpe_power_ip_enable(dev);
 
 	ret = hisi_dpe_clk_set_rate(hisi_dpe, 300000000);
 	if (ret)
@@ -165,6 +193,50 @@ static int hisi_dpe_runtime_resume(struct device *dev)
 	ret = hisi_dpe_clk_enable(hisi_dpe);
 	if (ret)
 		return ret;	/* clk_enable() already rolled back on failure */
+
+	/*
+	 * The Hi3670 CRG uses separate write-1-to-set PERRSTEN/PERRSTDIS
+	 * registers, while the generic hisi reset driver only clears the
+	 * enable bit in PERRSTEN. Explicitly deassert ip_prst_dsi0 via
+	 * PERRSTDIS3 (bit 28) and make sure the TXDPHY0 cfg/ref and
+	 * pclk_dsi0 gate bits are set before the DSI/DPHY driver runs.
+	 */
+	writel(BIT(28), hisi_dpe->peri_crg_base + 0x88);	/* PERRSTDIS3 */
+	writel(BIT(28) | BIT(29), hisi_dpe->peri_crg_base + 0x30); /* PEREN3 */
+	writel(BIT(28), hisi_dpe->peri_crg_base + 0x50);	/* PEREN5 */
+
+	dev_info(dev,
+		 "CRG: PEREN3=0x%x PERCLKEN3=0x%x PERSTAT3=0x%x PEREN5=0x%x PERSTAT5=0x%x PERRSTSTAT3=0x%x\n",
+		 readl(hisi_dpe->peri_crg_base + 0x30),
+		 readl(hisi_dpe->peri_crg_base + 0x38),
+		 readl(hisi_dpe->peri_crg_base + 0x3c),
+		 readl(hisi_dpe->peri_crg_base + 0x50),
+		 readl(hisi_dpe->peri_crg_base + 0x5c),
+		 readl(hisi_dpe->peri_crg_base + 0x8c));
+
+	/*
+	 * NOC QoS for the DSS AXI ports, as hisi_dss_qos_on() does in the
+	 * vendor DPE power-on path. Without this the NOC priority/QoS
+	 * registers stay at boot-loader values.
+	 */
+	writel(0x2, hisi_dpe->noc_dss_base + 0x0c);
+	writel(0x2, hisi_dpe->noc_dss_base + 0x8c);
+	writel(0x2, hisi_dpe->noc_dss_base + 0x10c);
+	writel(0x2, hisi_dpe->noc_dss_base + 0x18c);
+
+	dev_info(dev, "clocks: pri=%lu pxl0=%lu mmbuf=%lu dphy_ref=%lu dphy_cfg=%lu pclk_dsi0=%lu\n",
+		 hisi_dpe->clks[HISI_DPE_CLK_PRI] ?
+			clk_get_rate(hisi_dpe->clks[HISI_DPE_CLK_PRI]) : 0,
+		 hisi_dpe->clks[HISI_DPE_CLK_PXL0] ?
+			clk_get_rate(hisi_dpe->clks[HISI_DPE_CLK_PXL0]) : 0,
+		 hisi_dpe->clks[HISI_DPE_CLK_MMBUF] ?
+			clk_get_rate(hisi_dpe->clks[HISI_DPE_CLK_MMBUF]) : 0,
+		 hisi_dpe->clks[HISI_DPE_CLK_DPHY0_REF] ?
+			clk_get_rate(hisi_dpe->clks[HISI_DPE_CLK_DPHY0_REF]) : 0,
+		 hisi_dpe->clks[HISI_DPE_CLK_DPHY0_CFG] ?
+			clk_get_rate(hisi_dpe->clks[HISI_DPE_CLK_DPHY0_CFG]) : 0,
+		 hisi_dpe->clks[HISI_DPE_CLK_PCLK_DSI0] ?
+			clk_get_rate(hisi_dpe->clks[HISI_DPE_CLK_PCLK_DSI0]) : 0);
 
 	/*
 	 * Program the interrupt masks now that the block is clocked: mask all
@@ -220,13 +292,181 @@ static const struct drm_encoder_helper_funcs hisi_dpe_encoder_helper_funcs = {
 	.atomic_check = hisi_dpe_encoder_atomic_check,
 };
 
+/*
+ * DRM commits planes before enabling the CRTC and bridges, so the initial
+ * MCTL/DMA/OVL configuration and flush run while LDI and the DSI video link
+ * are not running yet. Re-issue the pipeline flush once the panel/DSI chain
+ * has been brought up so the pending frame is actually latched.
+ */
+static void hisi_dpe_flush_pipeline(struct hisi_dpe_device *hisi_dpe)
+{
+	void __iomem *base = hisi_dpe->dss_base;
+
+	if (!READ_ONCE(hisi_dpe->power_on))
+		return;
+
+	dpe_write(base, DSS_MCTRL_SYS_OFFSET + MCTL_RCH6_FLUSH_EN, 0x1);
+	dpe_write(base, DSS_MCTRL_SYS_OFFSET + MCTL_OV0_FLUSH_EN, 0xd);
+	dpe_update_bits(base + DSS_MCTRL_CTL0_OFFSET, MCTL_CTL_MUTEX,
+			BIT(0), BIT(0));
+	dpe_write(base, DSS_MCTRL_SYS_OFFSET + MCTL_RCH6_FLUSH_EN, 0x0);
+	dpe_write(base, DSS_MCTRL_SYS_OFFSET + MCTL_OV0_FLUSH_EN, 0x0);
+	dpe_update_bits(base + DSS_MCTRL_CTL0_OFFSET, MCTL_CTL_MUTEX,
+			BIT(0), 0);
+}
+
+static void hisi_dpe_flush_work(struct work_struct *work)
+{
+	struct hisi_dpe_device *hisi_dpe =
+		container_of(work, struct hisi_dpe_device, flush_work.work);
+	u32 before;
+
+	if (!READ_ONCE(hisi_dpe->power_on))
+		return;
+
+	/* Clear any stale LDI interrupt/underflow state before starting */
+	writel(readl(hisi_dpe->dss_base + DSS_LDI0_OFFSET + LDI_CPU_ITF_INTS),
+	       hisi_dpe->dss_base + DSS_LDI0_OFFSET + LDI_CPU_ITF_INTS);
+
+	hisi_dpe_ldi_enable(hisi_dpe);
+	/*
+	 * MCTL video-mode channels latch their config on a frame boundary.
+	 * Wait for genuine VACTIVE0_START interrupts after LDI is enabled
+	 * (require two sequence increments so a stale latch cleared right at
+	 * enable cannot satisfy the wait).
+	 */
+	{
+		u32 seq = READ_ONCE(hisi_dpe->vactive_seq);
+		int i;
+
+		for (i = 0; i < 100; i++) {
+			if (READ_ONCE(hisi_dpe->vactive_seq) - seq >= 2)
+				break;
+			msleep(1);
+		}
+		dev_info(&hisi_dpe->pdev->dev,
+			 "VACTIVE sync: seq %u -> %u after %d ms\n",
+			 seq, READ_ONCE(hisi_dpe->vactive_seq), i);
+	}
+	if (hisi_dpe->plane.valid) {
+		int ret = hisi_dpe_plane_program(hisi_dpe);
+
+		if (!ret) {
+			hisi_dpe->display_live = true;
+			hisi_dpe->programmed = hisi_dpe->plane;
+			hisi_dpe->programmed_valid = true;
+		}
+		dev_info(&hisi_dpe->pdev->dev,
+			 "replay done: ret=%d OVL_CFG=%x CH_CTL=%x\n", ret,
+			 readl(hisi_dpe->dss_base + DSS_OVL0_OFFSET + OV_LAYER0_CFG),
+			 readl(hisi_dpe->dss_base + DSS_RCH_D2_DMA_OFFSET + CH_CTL));
+	} else {
+		hisi_dpe_flush_pipeline(hisi_dpe);
+	}
+
+	before = READ_ONCE(hisi_dpe->underflow_count);
+	msleep(100);
+	dev_info(&hisi_dpe->pdev->dev,
+		 "post-flush underflow: before=%u after=%u ISTS=0x%x\n",
+		 before, READ_ONCE(hisi_dpe->underflow_count),
+		 readl(hisi_dpe->dss_base + DSS_LDI0_OFFSET + LDI_CPU_ITF_INTS));
+	dev_info(&hisi_dpe->pdev->dev,
+		 "post-enable flush: MCTL_EN=%u TOP=%u SEL=%x OEN=%x OVL_CFG=%x DMA_CTL=%x DPP_SIZE=%x CSC_R2Y=%x CSC_Y2R=%x SMMU_SCR=%x LDI_CTRL=%x LDI_VSTATE=%x MUTEXST=%x MCTLST=%x\n",
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_EN),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_TOP),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_SYS_OFFSET + MCTL_RCH_OV0_SEL),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_SYS_OFFSET + MCTL_RCH6_OV_OEN),
+		 readl(hisi_dpe->dss_base + DSS_OVL0_OFFSET + OV_LAYER0_CFG),
+		 readl(hisi_dpe->dss_base + DSS_RCH_D2_DMA_OFFSET + CH_CTL),
+		 readl(hisi_dpe->dss_base + DSS_DPP_OFFSET + DPP_IMG_SIZE_BEF_SR),
+		 readl(hisi_dpe->dss_base + DSS_DPP_CSC_RGB2YUV10B_OFFSET + CSC10B_MODULE_EN),
+		 readl(hisi_dpe->dss_base + DSS_DPP_CSC_YUV2RGB10B_OFFSET + CSC10B_MODULE_EN),
+		 readl(hisi_dpe->dss_base + DSS_SMMU_OFFSET + SMMU_SCR),
+		 readl(hisi_dpe->dss_base + DSS_LDI0_OFFSET + LDI_CTRL),
+		 readl(hisi_dpe->dss_base + DSS_LDI0_OFFSET + LDI_VSTATE),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_MUTEX_STATUS),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_STATUS));
+	dev_info(&hisi_dpe->pdev->dev,
+		 "pipeline: DMA_CTRL=%x ADDR=%x STRIDE=%x OFT=%x/%x/%x/%x MIF1=%x AIF=%x OV_SIZE=%x OV0_SIZE=%x PEPOS=%x STARY=%x FLUSH=%x/%x ISTS=%x DPPCNT=%x/%x OVDBG=%x\n",
+		 readl(hisi_dpe->dss_base + DSS_RCH_D2_DMA_OFFSET + DMA_CTRL),
+		 readl(hisi_dpe->dss_base + DSS_RCH_D2_DMA_OFFSET + DMA_DATA_ADDR0),
+		 readl(hisi_dpe->dss_base + DSS_RCH_D2_DMA_OFFSET + DMA_STRIDE0),
+		 readl(hisi_dpe->dss_base + DSS_RCH_D2_DMA_OFFSET + DMA_OFT_X0),
+		 readl(hisi_dpe->dss_base + DSS_RCH_D2_DMA_OFFSET + DMA_OFT_Y0),
+		 readl(hisi_dpe->dss_base + DSS_RCH_D2_DMA_OFFSET + DMA_OFT_X1),
+		 readl(hisi_dpe->dss_base + DSS_RCH_D2_DMA_OFFSET + DMA_OFT_Y1),
+		 readl(hisi_dpe->dss_base + DSS_MIF_CH6_OFFSET + MIF_CTRL1),
+		 readl(hisi_dpe->dss_base + DSS_AIF0_CH6_OFFSET + AIF_CH_CTL),
+		 readl(hisi_dpe->dss_base + DSS_OVL0_OFFSET + OV_SIZE),
+		 readl(hisi_dpe->dss_base + DSS_OVL0_OFFSET + OV_LAYER0_SIZE),
+		 readl(hisi_dpe->dss_base + DSS_OVL0_OFFSET + OV_LAYER0_PEPOS),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_SYS_OFFSET + MCTL_RCH6_STARTY),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_SYS_OFFSET + MCTL_RCH6_FLUSH_EN),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_SYS_OFFSET + MCTL_OV0_FLUSH_EN),
+		 readl(hisi_dpe->dss_base + DSS_LDI0_OFFSET + LDI_CPU_ITF_INTS),
+		 readl(hisi_dpe->dss_base + DSS_DPP_OFFSET + DPP_DBG1_CNT),
+		 readl(hisi_dpe->dss_base + DSS_DPP_OFFSET + DPP_DBG2_CNT),
+		 readl(hisi_dpe->dss_base + DSS_OVL0_OFFSET + OV_LAYER0_DBG_INFO));
+	dev_info(&hisi_dpe->pdev->dev,
+		 "pipeline2: OVBLKSZ=%x BLKDBG=%x OVBG=%x/%x L0A=%x PAT=%x DBUFlvl=%x FILL=%x/%x/%x/%x/%x MCTL:FLST=%x CLKEN=%x RCH6M=%x\n",
+		 readl(hisi_dpe->dss_base + DSS_OVL0_OFFSET + OV8_BLOCK_SIZE),
+		 readl(hisi_dpe->dss_base + DSS_OVL0_OFFSET + OV8_BLOCK_DBG),
+		 readl(hisi_dpe->dss_base + DSS_OVL0_OFFSET + OV_BG_COLOR_RGB),
+		 readl(hisi_dpe->dss_base + DSS_OVL0_OFFSET + OV_BG_COLOR_A),
+		 readl(hisi_dpe->dss_base + DSS_OVL0_OFFSET + OV_LAYER0_ALPHA_A),
+		 readl(hisi_dpe->dss_base + DSS_OVL0_OFFSET + OV_LAYER0_PATTERN_RGB),
+		 readl(hisi_dpe->dss_base + DSS_DBUF0_OFFSET + 0x3C),
+		 readl(hisi_dpe->dss_base + DSS_DBUF0_OFFSET + 0x28),
+		 readl(hisi_dpe->dss_base + DSS_DBUF0_OFFSET + 0x2C),
+		 readl(hisi_dpe->dss_base + DSS_DBUF0_OFFSET + 0x30),
+		 readl(hisi_dpe->dss_base + DSS_DBUF0_OFFSET + 0x34),
+		 readl(hisi_dpe->dss_base + DSS_DBUF0_OFFSET + 0x38),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_FLUSH_STATUS),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_CLK_EN),
+		 readl(hisi_dpe->dss_base + DSS_MCTRL_CTL0_OFFSET + MCTL_CTL_MUTEX_RCH6));
+	hisi_dpe_dump_extended(hisi_dpe, "runtime");
+
+	/*
+	 * Diagnostic: if the pipeline did not move with our framebuffer, retry
+	 * the exact same configuration pointed at the bootloader logo buffer
+	 * (0x10600000) to tell a memory/address fault apart from a config or
+	 * commit-protocol fault.
+	 */
+	if (hisi_dpe->plane.valid &&
+	    !readl(hisi_dpe->dss_base + DSS_DPP_OFFSET + DPP_DBG1_CNT) &&
+	    !readl(hisi_dpe->dss_base + DSS_DBUF0_OFFSET + 0x3C)) {
+		u32 saved = hisi_dpe->plane.addr;
+		int ret;
+
+		hisi_dpe->plane.addr = 0x10600000;
+		ret = hisi_dpe_plane_program(hisi_dpe);
+		msleep(60);
+		dev_info(&hisi_dpe->pdev->dev,
+			 "addr probe 10600000: ret=%d DPPCNT=%x/%x DBUF=%x OVDBG=%x CH_CTL=%x\n",
+			 ret,
+			 readl(hisi_dpe->dss_base + DSS_DPP_OFFSET + DPP_DBG1_CNT),
+			 readl(hisi_dpe->dss_base + DSS_DPP_OFFSET + DPP_DBG2_CNT),
+			 readl(hisi_dpe->dss_base + DSS_DBUF0_OFFSET + 0x3C),
+			 readl(hisi_dpe->dss_base + DSS_OVL0_OFFSET + OV_LAYER0_DBG_INFO),
+			 readl(hisi_dpe->dss_base + DSS_RCH_D2_DMA_OFFSET + CH_CTL));
+		hisi_dpe->plane.addr = saved;
+		hisi_dpe->programmed_valid = false;
+	}
+}
+
 static void hisi_dpe_crtc_enable(struct drm_crtc *crtc,
 				 struct drm_atomic_commit *state)
 {
 	struct hisi_dpe_device *hisi_dpe = to_hisi_dpe_crtc(crtc);
 
-	hisi_dpe_ldi_enable(hisi_dpe);
+	/*
+	 * Do NOT enable LDI here: DRM runs bridges (DSI + panel init) after
+	 * this callback, taking ~150ms.  Mirror vendor enable_ldi(): keep LDI
+	 * disabled while the pipeline is configured and only turn it on in the
+	 * delayed work once the DSI/panel bridge is live.
+	 */
 	drm_crtc_vblank_on(crtc);
+	schedule_delayed_work(&hisi_dpe->flush_work, msecs_to_jiffies(250));
 }
 
 static void hisi_dpe_crtc_disable(struct drm_crtc *crtc,
@@ -234,6 +474,7 @@ static void hisi_dpe_crtc_disable(struct drm_crtc *crtc,
 {
 	struct hisi_dpe_device *hisi_dpe = to_hisi_dpe_crtc(crtc);
 
+	cancel_delayed_work_sync(&hisi_dpe->flush_work);
 	drm_crtc_vblank_off(crtc);
 	hisi_dpe_ldi_disable(hisi_dpe);
 	/*
@@ -337,6 +578,92 @@ static void hisi_dpe_pctrl_stopcnt_config(struct hisi_dpe_device *hisi_dpe,
 		  (u32)div_u64(numerator, denominator));
 }
 
+static const u32 csc10b_rgb2yuv709[3][5] = {
+	{ 0x00d9b, 0x02dc6, 0x0049f, 0x000, 0x000 },
+	{ 0x1f8ab, 0x1e755, 0x02000, 0x000, 0x200 },
+	{ 0x02000, 0x1e2ef, 0x1fd11, 0x000, 0x200 },
+};
+
+static const u32 csc10b_yuv2rgb709[3][5] = {
+	{ 0x4000, 0x00000, 0x064ca, 0x000, 0x000 },
+	{ 0x4000, 0x1f403, 0x1e20a, 0x600, 0x000 },
+	{ 0x4000, 0x076c2, 0x00000, 0x600, 0x000 },
+};
+
+static void hisi_dpe_init_csc10b(struct hisi_dpe_device *hisi_dpe,
+				 u32 offset, const u32 coe[3][5], u32 mprec)
+{
+	void __iomem *base = hisi_dpe->dss_base + offset;
+
+	writel(mprec, base + CSC10B_MPREC);
+	writel(coe[2][3], base + CSC10B_IDC0);
+	writel(coe[1][3], base + CSC10B_IDC1);
+	writel(coe[0][3], base + CSC10B_IDC2);
+	writel(coe[2][4], base + CSC10B_ODC0);
+	writel(coe[1][4], base + CSC10B_ODC1);
+	writel(coe[0][4], base + CSC10B_ODC2);
+	writel(coe[0][0], base + CSC10B_P00);
+	writel(coe[0][1], base + CSC10B_P01);
+	writel(coe[0][2], base + CSC10B_P02);
+	writel(coe[1][0], base + CSC10B_P10);
+	writel(coe[1][1], base + CSC10B_P11);
+	writel(coe[1][2], base + CSC10B_P12);
+	writel(coe[2][0], base + CSC10B_P20);
+	writel(coe[2][1], base + CSC10B_P21);
+	writel(coe[2][2], base + CSC10B_P22);
+	writel(0x1, base + CSC10B_MODULE_EN);
+}
+
+/*
+ * Initialise the DPP blocks the vendor driver always sets up for the primary
+ * video panel: image dimensions, the 10-bit RGB<->YUV CSC pair used by the
+ * post-processing path, and explicit bypass/disable of the optional colour
+ * blocks we do not implement yet (ARSR sharpening, HIACE, noise reduction,
+ * ACM, gamma/degamma/GMP/XCC). Leaving those unconfigured after the
+ * bootloader has touched the display block can leave a zero matrix in the
+ * pixel path and blank the panel.
+ */
+static void hisi_dpe_init_dpp(struct hisi_dpe_device *hisi_dpe,
+			      const struct drm_display_mode *mode)
+{
+	void __iomem *base = hisi_dpe->dss_base;
+	u32 size = DSS_HEIGHT(mode->vdisplay) << 16 | DSS_WIDTH(mode->hdisplay);
+
+	dpe_write(base, DSS_DPP_OFFSET + DPP_IMG_SIZE_BEF_SR, size);
+	dpe_write(base, DSS_DPP_OFFSET + DPP_IMG_SIZE_AFT_SR, size);
+
+	/*
+	 * Keep both DPP CSC10B blocks disabled, matching the bootloader
+	 * (boot DPP CSC=0/0).  The vendor Android driver enables them for
+	 * ARSR/ACM post-processing, but our minimal pass-through path does
+	 * not enable those blocks.
+	 */
+	dpe_write(base, DSS_DPP_CSC_RGB2YUV10B_OFFSET + CSC10B_MODULE_EN, 0x0);
+	dpe_write(base, DSS_DPP_CSC_YUV2RGB10B_OFFSET + CSC10B_MODULE_EN, 0x0);
+
+	/* ARSR sharpening is not ported yet: keep the block in bypass mode. */
+	dpe_write(base, DSS_POST_SCF_OFFSET + ARSR_POST_MODE, 0x1);
+
+	/*
+	 * HIACE / noise reduction: keep both blocks bypassed.  Leave
+	 * DPE_IMAGE_INFO as the bootloader set it (UEFI's working state has
+	 * 0x7800438, not the panel dimensions; HIACE is bypassed anyway).
+	 */
+	dpe_write(base, DSS_HI_ACE_OFFSET + DPE_BYPASS_ACE, 0x1);
+	dpe_write(base, DSS_HI_ACE_OFFSET + DPE_BYPASS_NR, 0x1);
+
+	/*
+	 * Colour management / gamma blocks are not used: leave their enable
+	 * bits cleared, but do NOT write *_MEM_CTRL=4 (memory shutdown) - the
+	 * bootloader's working state has all these MEM_CTRL registers at 0.
+	 */
+	dpe_write(base, DSS_DPP_ACM_OFFSET + ACM_EN, 0x0);
+	dpe_write(base, DSS_DPP_XCC_OFFSET + XCC_EN, 0x0);
+	dpe_write(base, DSS_DPP_DEGAMMA_OFFSET + DEGAMA_EN, 0x0);
+	dpe_write(base, DSS_DPP_GMP_OFFSET + GMP_EN, 0x0);
+	dpe_write(base, DSS_DPP_GAMA_OFFSET + GAMA_EN, 0x0);
+}
+
 static void hisi_dpe_crtc_mode_set_nofb(struct drm_crtc *crtc)
 {
 	struct hisi_dpe_device *hisi_dpe = to_hisi_dpe_crtc(crtc);
@@ -359,8 +686,13 @@ static void hisi_dpe_crtc_mode_set_nofb(struct drm_crtc *crtc)
 	}
 
 	hisi_dpe_init_dbuf(hisi_dpe);
+	hisi_dpe_init_dpp(hisi_dpe, mode);
 	hisi_dpe_ldi_set_mode(hisi_dpe, mode);
 	hisi_dpe_pctrl_stopcnt_config(hisi_dpe, mode);
+
+	dev_info_once(&hisi_dpe->pdev->dev,
+		      "mode set: %dx%d clock=%d kHz\n",
+		      mode->hdisplay, mode->vdisplay, mode->clock);
 }
 
 static void hisi_dpe_crtc_atomic_begin(struct drm_crtc *crtc,
@@ -434,7 +766,7 @@ static int hisi_dpe_crtc_enable_vblank(struct drm_crtc *crtc)
 	 */
 	dpe_update_bits(hisi_dpe->dss_base,
 			DSS_LDI0_OFFSET + LDI_CPU_ITF_INT_MSK,
-			BIT_VSYNC, 0);
+			BIT_VSYNC | BIT_VACTIVE0_START, 0);
 
 	return 0;
 }
@@ -448,7 +780,8 @@ static void hisi_dpe_crtc_disable_vblank(struct drm_crtc *crtc)
 
 	dpe_update_bits(hisi_dpe->dss_base,
 			DSS_LDI0_OFFSET + LDI_CPU_ITF_INT_MSK,
-			BIT_VSYNC, BIT_VSYNC);
+			BIT_VSYNC | BIT_VACTIVE0_START,
+			BIT_VSYNC | BIT_VACTIVE0_START);
 }
 
 static void hisi_dpe_crtc_destroy(struct drm_crtc *crtc)
@@ -495,8 +828,22 @@ static irqreturn_t hisi_dpe_irq_handler(int irq, void *data)
 	dpe_write(hisi_dpe->dss_base,
 		  DSS_LDI0_OFFSET + LDI_CPU_ITF_INTS, status);
 
-	if (status & BIT_VSYNC)
+	if (status & BIT_LDI_UNFLOW) {
+		u32 n = ++hisi_dpe->underflow_count;
+
+		if (n <= 5)
+			dev_info(&hisi_dpe->pdev->dev,
+				 "LDI underflow #%u ISTS=0x%x\n", n, status);
+	}
+
+	if (status & BIT_VSYNC) {
+		dev_info_once(&hisi_dpe->pdev->dev, "vblank IRQ received\n");
 		drm_crtc_handle_vblank(crtc);
+	}
+	if (status & BIT_VACTIVE0_START) {
+		hisi_dpe->vactive_seq++;
+		complete(&hisi_dpe->frame_done);
+	}
 
 	/*
 	 * The line is registered with IRQF_SHARED, so an edge that belongs to
@@ -560,6 +907,24 @@ static const struct drm_driver hisi_dpe_driver = {
 	.minor			= 0,
 };
 
+/*
+ * The DPE register windows overlap shared SoC blocks (notably the DSI host
+ * at 0xe8601000 inside the 0xc0000 DSS window, plus the CRG/PMCTRL syscons),
+ * which are owned by other drivers. request_mem_region() therefore returns
+ * -EBUSY; map the windows without taking exclusive ownership of them.
+ */
+static void __iomem *hisi_dpe_map_reg(struct platform_device *pdev, int idx)
+{
+	struct resource *res = platform_get_resource(pdev, IORESOURCE_MEM, idx);
+	void __iomem *base;
+
+	if (!res)
+		return ERR_PTR(-ENODEV);
+
+	base = devm_ioremap(&pdev->dev, res->start, resource_size(res));
+	return base ?: ERR_PTR(-ENOMEM);
+}
+
 static int hisi_dpe_platform_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -578,36 +943,37 @@ static int hisi_dpe_platform_probe(struct platform_device *pdev)
 	hisi_dpe->pdev = pdev;
 	platform_set_drvdata(pdev, hisi_dpe);
 	mutex_init(&hisi_dpe->power_lock);
+	INIT_DELAYED_WORK(&hisi_dpe->flush_work, hisi_dpe_flush_work);
 
-	hisi_dpe->dss_base = devm_platform_ioremap_resource(pdev, 0);
+	hisi_dpe->dss_base = hisi_dpe_map_reg(pdev, 0);
 	if (IS_ERR(hisi_dpe->dss_base))
 		return PTR_ERR(hisi_dpe->dss_base);
 
-	hisi_dpe->peri_crg_base = devm_platform_ioremap_resource(pdev, 1);
+	hisi_dpe->peri_crg_base = hisi_dpe_map_reg(pdev, 1);
 	if (IS_ERR(hisi_dpe->peri_crg_base))
 		return PTR_ERR(hisi_dpe->peri_crg_base);
 
-	hisi_dpe->sctrl_base = devm_platform_ioremap_resource(pdev, 2);
+	hisi_dpe->sctrl_base = hisi_dpe_map_reg(pdev, 2);
 	if (IS_ERR(hisi_dpe->sctrl_base))
 		return PTR_ERR(hisi_dpe->sctrl_base);
 
-	hisi_dpe->pctrl_base = devm_platform_ioremap_resource(pdev, 3);
+	hisi_dpe->pctrl_base = hisi_dpe_map_reg(pdev, 3);
 	if (IS_ERR(hisi_dpe->pctrl_base))
 		return PTR_ERR(hisi_dpe->pctrl_base);
 
-	hisi_dpe->noc_dss_base = devm_platform_ioremap_resource(pdev, 4);
+	hisi_dpe->noc_dss_base = hisi_dpe_map_reg(pdev, 4);
 	if (IS_ERR(hisi_dpe->noc_dss_base))
 		return PTR_ERR(hisi_dpe->noc_dss_base);
 
-	hisi_dpe->mmbuf_crg_base = devm_platform_ioremap_resource(pdev, 5);
+	hisi_dpe->mmbuf_crg_base = hisi_dpe_map_reg(pdev, 5);
 	if (IS_ERR(hisi_dpe->mmbuf_crg_base))
 		return PTR_ERR(hisi_dpe->mmbuf_crg_base);
 
-	hisi_dpe->pmctrl_base = devm_platform_ioremap_resource(pdev, 6);
+	hisi_dpe->pmctrl_base = hisi_dpe_map_reg(pdev, 6);
 	if (IS_ERR(hisi_dpe->pmctrl_base))
 		return PTR_ERR(hisi_dpe->pmctrl_base);
 
-	hisi_dpe->media_crg_base = devm_platform_ioremap_resource(pdev, 7);
+	hisi_dpe->media_crg_base = hisi_dpe_map_reg(pdev, 7);
 	if (IS_ERR(hisi_dpe->media_crg_base))
 		return PTR_ERR(hisi_dpe->media_crg_base);
 
@@ -715,6 +1081,8 @@ static int hisi_dpe_platform_probe(struct platform_device *pdev)
 	 * lost (or fault on the gated APB port).
 	 */
 
+	init_completion(&hisi_dpe->frame_done);
+
 	ret = devm_request_irq(dev, hisi_dpe->irq, hisi_dpe_irq_handler,
 			       IRQF_SHARED, "hisi-dpe", hisi_dpe);
 	if (ret)
@@ -748,6 +1116,7 @@ static void hisi_dpe_platform_remove(struct platform_device *pdev)
 	struct hisi_dpe_device *hisi_dpe = platform_get_drvdata(pdev);
 	struct drm_device *drm = &hisi_dpe->drm;
 
+	cancel_delayed_work_sync(&hisi_dpe->flush_work);
 	drm_dev_unregister(drm);
 	drm_kms_helper_poll_fini(drm);
 	drm_atomic_helper_shutdown(drm);
