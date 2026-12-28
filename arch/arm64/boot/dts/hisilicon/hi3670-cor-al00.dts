@@ -1875,9 +1875,8 @@
 	 * then fetches the touch report layout from the firmware.
 	 */
 	touchscreen@0 {
-		/* Temporarily off while testing the DRM/panel path. */
-		status = "disabled";
 		compatible = "syna,tcm-spi";
+		status = "okay";
 		reg = <0>;				/* cs-gpios[0] = GPIO147 */
 		spi-max-frequency = <10000000>;		/* retail: 0x989680 */
 		spi-cpol;				/* spi-mode 3 */
@@ -2120,7 +2119,7 @@
 /* ---- storage / buses not used ---------------------------------------- */
 &dwmmc1 { status = "disabled"; };	/* SD card */
 &pcie { status = "disabled"; };
-&spi3 { status = "disabled"; };		/* isolation test: i2c4 only */
+&spi3 { status = "okay"; };
 &i2c0 { status = "disabled"; };
 &i2c2 { status = "disabled"; };
 &i2c3 { status = "disabled"; };

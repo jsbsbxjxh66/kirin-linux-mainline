@@ -92,6 +92,7 @@
 
 /* firmware identification modes */
 #define MODE_APPLICATION		0x01
+#define APP_STATUS_OK			0x00
 
 /* ---- F$35 host download ---------------------------------------------- */
 
@@ -211,6 +212,7 @@ struct tcm_ts {
 	const char *fw_name;
 
 	unsigned int irq_errors;
+	unsigned int irq_count;
 };
 
 static int tcm_spi_xfer(struct tcm_ts *ts, const void *tx, void *rx,
@@ -287,10 +289,8 @@ static int tcm_rmi_write(struct tcm_ts *ts, u16 addr, const void *data,
 	u8 *buf;
 	int ret;
 
-	if (len > TCM_MAX_PAYLOAD)
-		return -EINVAL;
-
-	buf = kmalloc(len + 2, GFP_KERNEL);
+	/* F$35 firmware download writes the whole application image at once. */
+	buf = kvmalloc(len + 2, GFP_KERNEL);
 	if (!buf)
 		return -ENOMEM;
 
@@ -310,7 +310,7 @@ static int tcm_rmi_write(struct tcm_ts *ts, u16 addr, const void *data,
 	xfer.bits_per_word = 8;
 	ret = spi_sync_transfer(ts->spi, &xfer, 1);
 out:
-	kfree(buf);
+	kvfree(buf);
 	return ret;
 }
 
@@ -430,7 +430,13 @@ static int tcm_cmd(struct tcm_ts *ts, u8 command, const void *payload,
 		ret = tcm_read_msg(ts, &code, ts->msg, &plen);
 		if (!ret) {
 			if (code == STATUS_OK) {
-				if (plen > resp_cap)
+				/*
+				 * Some commands (e.g. CMD_DOWNLOAD_CONFIG) carry
+				 * response data even when the caller only wants
+				 * the status; discard the payload when resp is
+				 * NULL instead of treating it as an error.
+				 */
+				if (resp && plen > resp_cap)
 					return -EMSGSIZE;
 				if (resp && resp_len) {
 					memcpy(resp, ts->msg, plen);
@@ -587,7 +593,6 @@ static int tcm_download_config(struct tcm_ts *ts, u8 type, const u8 *data,
 {
 	u8 *payload;
 	u16 saved_chunk = ts->wr_chunk_size;
-	u32 resp_len = 0;
 	int ret = -EINVAL, retry;
 
 	if (!data || !len || len + 2 > 0xffff)
@@ -603,9 +608,15 @@ static int tcm_download_config(struct tcm_ts *ts, u8 type, const u8 *data,
 	/* the firmware expects 256-byte write chunks for config download */
 	ts->wr_chunk_size = 256;
 
+	/*
+	 * HDL config download is a raw write: like vendor
+	 * syna_tcm_write_hdl_message() it must NOT wait for a command
+	 * response. The firmware reports completion/next config need via
+	 * the following 10-byte status report instead; waiting here would
+	 * consume that status report and stall the download.
+	 */
 	for (retry = 0; retry < CONFIG_DOWNLOAD_RETRY; retry++) {
-		ret = tcm_cmd(ts, CMD_DOWNLOAD_CONFIG, payload, len + 2,
-			      NULL, 0, &resp_len);
+		ret = tcm_write_cmd(ts, CMD_DOWNLOAD_CONFIG, payload, len + 2);
 		if (!ret)
 			break;
 	}
@@ -622,18 +633,21 @@ static int tcm_read_fw_status(struct tcm_ts *ts, u16 *flags)
 	int retry;
 
 	*flags = 0;
+	memset(status, 0, sizeof(status));
 	for (retry = 0; retry < STATUS_REPORT_RETRY; retry++) {
 		memset(status, 0, sizeof(status));
 		if (tcm_read_raw(ts, status, sizeof(status)))
 			return -EIO;
-		if (status[0] != TCM_MARKER)
-			continue;
-		if (status[1] != REPORT_STATUS && status[1] != STATUS_OK)
-			continue;
-		*flags = get_unaligned_le16(status + 4);
-		return 0;
+		if (status[0] == TCM_MARKER &&
+		    (status[1] == REPORT_STATUS || status[1] == STATUS_OK)) {
+			*flags = get_unaligned_le16(status + 4);
+			return 0;
+		}
+		usleep_range(1000, 2000);
 	}
 
+	dev_err(&ts->spi->dev, "no firmware status report (last data: %*ph)\n",
+		(int)sizeof(status), status);
 	return -EIO;
 }
 
@@ -686,6 +700,8 @@ static int tcm_download_firmware_once(struct tcm_ts *ts,
 	for (i = 0; i < IMAGE_DOWNLOAD_RETRY; i++) {
 		u16 flags = 0;
 
+		/* give the firmware time to push the next status report */
+		udelay(2000);
 		ret = tcm_read_fw_status(ts, &flags);
 		if (ret)
 			return ret;
@@ -732,6 +748,8 @@ static int tcm_download_firmware(struct tcm_ts *ts)
 	}
 
 	for (attempt = 0; attempt < 3; attempt++) {
+		if (attempt)
+			tcm_reset(ts);
 		ret = tcm_download_firmware_once(ts, &img);
 		if (!ret)
 			break;
@@ -783,7 +801,7 @@ static int tcm_get_app_info(struct tcm_ts *ts)
 		ret = tcm_cmd(ts, CMD_GET_APPLICATION_INFO, NULL, 0, info,
 			      sizeof(info), &len);
 		if (!ret && len >= 38 &&
-		    get_unaligned_le16(info + 2) == STATUS_OK)
+		    get_unaligned_le16(info + 2) == APP_STATUS_OK)
 			break;
 		ret = -EIO;
 		msleep(TCM_APP_STATUS_POLL_MS);
@@ -829,6 +847,9 @@ static int tcm_get_report_config(struct tcm_ts *ts)
 	ts->config_len = min_t(u32, len, TCM_REPORT_CONFIG_LEN);
 	memcpy(ts->config, cfg, ts->config_len);
 	ts->foreach_end = 0;
+
+	dev_info(&ts->spi->dev, "report config len=%u: %*ph\n",
+		 ts->config_len, (int)ts->config_len, ts->config);
 
 	return ts->config_len ? 0 : -EIO;
 }
@@ -1175,6 +1196,11 @@ static irqreturn_t tcm_irq(int irq, void *dev_id)
 
 	mutex_lock(&ts->lock);
 	ret = tcm_read_msg(ts, &code, ts->msg, &len);
+	if (ts->irq_count < 8) {
+		ts->irq_count++;
+		dev_info(&ts->spi->dev, "irq#%u ret=%d code=0x%02x len=%u\n",
+			 ts->irq_count, ret, ret ? 0 : code, ret ? 0 : len);
+	}
 	if (ret) {
 		if (++ts->irq_errors >= 3) {
 			dev_err_ratelimited(&ts->spi->dev,
@@ -1186,6 +1212,11 @@ static irqreturn_t tcm_irq(int irq, void *dev_id)
 		if (code == REPORT_TOUCH) {
 			ts->report_len = len;
 			tcm_report_touch(ts);
+			if (ts->irq_count <= 3)
+				dev_info(&ts->spi->dev,
+					 "obj0 status=%u x=%u y=%u\n",
+					 ts->obj[0].status, ts->obj[0].x,
+					 ts->obj[0].y);
 		}
 	}
 	mutex_unlock(&ts->lock);
@@ -1312,14 +1343,13 @@ static int tcm_probe(struct spi_device *spi)
 	if (ret)
 		return ret;
 
-	ret = devm_request_threaded_irq(&spi->dev, spi->irq, NULL, tcm_irq,
-					IRQF_ONESHOT, DRIVER_NAME, ts);
-	if (ret)
-		return dev_err_probe(&spi->dev, ret, "failed to request irq\n");
-
 	/*
-	 * Only now start the report stream: the input device and its IRQ are
-	 * in place, so the first frame cannot be lost in a chip FIFO.
+	 * Enable the report stream before requesting the IRQ.  The device
+	 * answers CMD_ENABLE_REPORT with a STATUS_OK message; if the threaded
+	 * IRQ is already active it can consume that response while tcm_cmd()
+	 * is polling for it, making the command time out.  Any report sent
+	 * before the IRQ is registered stays pending on the IRQ line and is
+	 * read as soon as the handler is installed.
 	 */
 	ret = tcm_set_report(ts, true);
 	if (ret) {
@@ -1327,6 +1357,11 @@ static int tcm_probe(struct spi_device *spi)
 			ret);
 		return ret;
 	}
+
+	ret = devm_request_threaded_irq(&spi->dev, spi->irq, NULL, tcm_irq,
+					IRQF_ONESHOT, DRIVER_NAME, ts);
+	if (ret)
+		return dev_err_probe(&spi->dev, ret, "failed to request irq\n");
 
 	return 0;
 }
@@ -1371,12 +1406,12 @@ static int tcm_resume(struct device *dev)
 		return ret;
 	}
 
-	enable_irq(ts->spi->irq);
 	ret = tcm_set_report(ts, true);
 	if (ret) {
 		dev_err(dev, "failed to re-enable reporting: %d\n", ret);
 		return ret;
 	}
+	enable_irq(ts->spi->irq);
 	ts->suspended = false;
 
 	return 0;
