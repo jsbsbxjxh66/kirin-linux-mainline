@@ -1207,7 +1207,13 @@ int32 hwifi_custom_host_read_cfg_init(void)
     hwifi_config_init(CUS_TAG_PRIV_INI);
 
     /* 读取nvram参数是否修改 */
+#ifdef _PRE_WLAN_FIT_BASED_REALTIME_CALI
     l_nv_read_ret  = hwifi_custom_host_read_dyn_cali_nvram();
+#else
+    /* Dynamic-calibration NVE entries are absent on COR-AL00 (retail legacy
+     * stack falls back to INI static params; this stack has FIT_BASED disabled). */
+    l_nv_read_ret  = INI_FILE_TIMESPEC_UNRECONFIG;
+#endif
     /* 检查定制化文件中的产线配置是否修改 */
     l_ini_read_ret =  ini_file_check_conf_update();
     if (l_ini_read_ret ||  l_nv_read_ret)

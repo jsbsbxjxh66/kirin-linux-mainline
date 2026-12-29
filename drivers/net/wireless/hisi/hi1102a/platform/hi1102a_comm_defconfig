@@ -156,7 +156,9 @@ COPTS +=-D_PRE_WLAN_WAKEUP_SRC_PARSE
 
 #move from wifi config 
 COPTS +=-D_PRE_WLAN_FEATURE_DATA_SAMPLE
-COPTS +=-D_PRE_WLAN_FIT_BASED_REALTIME_CALI
+# COR-AL00 NVE has no dynamic-cali entries (retail legacy stack has no
+# FIT_BASED_REALTIME_CALI either); keep disabled to match retail behavior.
+#COPTS +=-D_PRE_WLAN_FIT_BASED_REALTIME_CALI
 COPTS +=-D_PRE_WLAN_NEW_RXDC
 COPTS +=-D_PRE_WLAN_NEW_TXDC
 COPTS +=-D_PRE_WLAN_NEW_IQ

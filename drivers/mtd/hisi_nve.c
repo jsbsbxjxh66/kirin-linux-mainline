@@ -7,6 +7,7 @@
  */
 
 #include <linux/device.h>
+#include <linux/blkdev.h>
 #include <linux/fs.h>
 #include <linux/file.h>
 #include <linux/fs.h>
@@ -41,6 +42,7 @@ static unsigned int dev_major_num;
 static struct NVE_struct *g_nve_struct;
 static int hisi_nv_setup_ok = 0;
 static char *nve_block_device_name = NULL;
+static dev_t nve_bdev_devt;
 static char log_nv_info[NV_INFO_LEN];
 static char temp_nv_info[NV_INFO_LEN];
 #if CONFIG_HISI_NVE_WHITELIST
@@ -189,6 +191,26 @@ static void nve_decrement(struct NVE_struct *nvep)
  *          @ len:total bytes that will be read from emmc.
  *          @ buf:buffer used to store bytes that is read from emmc.
  */
+static struct file *nve_open_block_device(bool write)
+{
+	blk_mode_t mode = BLK_OPEN_READ;
+
+	if (write)
+		mode |= BLK_OPEN_WRITE;
+
+	/*
+	 * Auto-discovery (before devtmpfs is mounted) stores the partition
+	 * dev_t; the legacy module parameter stores a /dev path.
+	 */
+	if (nve_bdev_devt)
+		return bdev_file_open_by_dev(nve_bdev_devt, mode, NULL, NULL);
+
+	if (!nve_block_device_name)
+		return ERR_PTR(-ENODEV);
+
+	return filp_open(nve_block_device_name, write ? O_RDWR : O_RDONLY, 0);
+}
+
 static int nve_read(loff_t from, size_t len, u_char *buf)
 {
 	struct file *filp;
@@ -200,7 +222,7 @@ static int nve_read(loff_t from, size_t len, u_char *buf)
 	 * sys_open()/sys_read() path, which the kernel removed; the modern
 	 * kernel-space helpers below operate on kernel buffers directly.
 	 */
-	filp = filp_open(nve_block_device_name, O_RDONLY, 0);
+	filp = nve_open_block_device(false);
 	if (IS_ERR(filp)) {
 		pr_err("[NVE][%s]open nv block device failed, ret = %ld!\n",
 		       __func__, PTR_ERR(filp));
@@ -237,7 +259,7 @@ static int nve_write(loff_t from, size_t len, u_char *buf)
 	ssize_t done;
 
 	/* see nve_read(): modern kernel file I/O instead of sys_*(). */
-	filp = filp_open(nve_block_device_name, O_RDWR, 0);
+	filp = nve_open_block_device(true);
 	if (IS_ERR(filp)) {
 		pr_err("[NVE][%s]open nv block device failed, ret = %ld!\n",
 		       __func__, PTR_ERR(filp));
@@ -1470,32 +1492,38 @@ static void __exit cleanup_nve(void)
 		kfree(g_nve_struct);
 		g_nve_struct = NULL;
 		kfree(nve_block_device_name);
+		nve_block_device_name = NULL;
+		nve_bdev_devt = 0;
 	}
 
 	return;
 }
 
-static int nve_setup(const char *val, const struct kernel_param *kp)
+static int nve_setup_common(const char *device_name, dev_t devt)
 {
 	int ret;
 	struct device *nve_dev = NULL;
 
 	if (1 == hisi_nv_setup_ok) {
-		pr_err("[NVE][%s]has been done.\n",__func__);
+		pr_info("[NVE][%s] already initialized.\n", __func__);
 		return 0;
 	}
-	/*get param by cmdline*/
-	if (!val)
+	if (!device_name && !devt)
 		return -EINVAL;
-	nve_block_device_name = kzalloc(strlen(val) + 1, GFP_KERNEL);
-	if(nve_block_device_name == NULL){
-		pr_err("[NVE][%s]failed to allocate nve_block_device_name mem in line %d.\n",
-		       __func__, __LINE__);
-		return -ENOMEM;
+
+	if (device_name) {
+		nve_block_device_name = kzalloc(strlen(device_name) + 1, GFP_KERNEL);
+		if (nve_block_device_name == NULL) {
+			pr_err("[NVE][%s]failed to allocate nve_block_device_name mem in line %d.\n",
+			       __func__, __LINE__);
+			return -ENOMEM;
+		}
+
+		memcpy(nve_block_device_name, device_name, strlen(device_name) + 1);
+		pr_info("[NVE][%s] device name = %s\n", __func__, nve_block_device_name);
 	}
 
-	memcpy(nve_block_device_name, val, strlen(val) + 1);
-	pr_info("[NVE][%s] device name = %s\n", __func__, nve_block_device_name);
+	nve_bdev_devt = devt;
 
 	/*read nve partition to ramdisk*/
 	ret = read_nve_to_ramdisk();
@@ -1516,7 +1544,66 @@ static int nve_setup(const char *val, const struct kernel_param *kp)
 	return 0;
 }
 
+static int nve_setup(const char *val, const struct kernel_param *kp)
+{
+	/*get param by cmdline*/
+	if (!val)
+		return -EINVAL;
+	return nve_setup_common(val, 0);
+}
+
 module_param_call(nve, nve_setup, NULL, NULL, 0664);
+
+/*
+ * Mainline boots from initramfs, so devtmpfs is not mounted until /init
+ * runs; WiFi is built-in and probes before that, while Android relies on
+ * init writing the "nve" module parameter before starting connectivity.
+ * Resolve the UFS GPT partition labelled "nvme" directly and open it by
+ * dev_t here (drivers/mtd precedes drivers/net in the link order).
+ */
+static int __init nve_find_nvme_partition(dev_t *devt)
+{
+	struct class_dev_iter iter;
+	struct device *dev;
+	int ret = -ENODEV;
+
+	class_dev_iter_init(&iter, &block_class, NULL, &part_type);
+	while ((dev = class_dev_iter_next(&iter))) {
+		struct block_device *bdev = dev_to_bdev(dev);
+
+		if (bdev->bd_meta_info &&
+		    !strcmp(bdev->bd_meta_info->volname, "nvme")) {
+			*devt = dev->devt;
+			pr_info("[NVE][%s] found GPT partition '%s' at %s (%u:%u)\n",
+				__func__, bdev->bd_meta_info->volname,
+				dev_name(dev), MAJOR(dev->devt), MINOR(dev->devt));
+			ret = 0;
+			break;
+		}
+	}
+	class_dev_iter_exit(&iter);
+
+	return ret;
+}
+
+static int __init nve_auto_setup(void)
+{
+	dev_t devt;
+	int ret;
+
+	if (hisi_nv_setup_ok)
+		return 0;
+
+	ret = nve_find_nvme_partition(&devt);
+	if (ret) {
+		pr_warn("[NVE][%s] GPT partition 'nvme' not found\n", __func__);
+		return ret;
+	}
+
+	return nve_setup_common(NULL, devt);
+}
+
+late_initcall(nve_auto_setup);
 
 module_init(init_nve);
 module_exit(cleanup_nve);
