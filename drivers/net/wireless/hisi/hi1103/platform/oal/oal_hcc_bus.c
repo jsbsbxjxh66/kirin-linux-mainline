@@ -2259,6 +2259,9 @@ void hisi_get_fast_cpus(struct cpumask *cpumask)
     hi110x_split_cpus(cpumask, 1);
 }
 
+EXPORT_SYMBOL_GPL(hisi_get_slow_cpus);
+EXPORT_SYMBOL_GPL(hisi_get_fast_cpus);
+
 oal_int32  hcc_bus_bindcpu(hcc_bus *hi_bus, oal_uint32 chan, oal_int32 is_bind)
 {
     struct hcc_handler* hcc;
@@ -3263,7 +3266,7 @@ oal_int32 hcc_dev_switch_thread_create(hcc_bus_dev * bus_dev)
 
     /* set thread priority and schedule policy */
     param.sched_priority = 99;
-    ret = sched_setscheduler(tsk, SCHED_FIFO, &param);
+    ret = oal_sched_setscheduler(tsk, SCHED_FIFO, &param);
     if(OAL_UNLIKELY(ret))
     {
         oal_print_hi11xx_log(HI11XX_LOG_ERR, "switch_bus/%d sched_setscheduler failed! ret =%d, prio=%d",bus_dev->dev_id, ret, 99);
@@ -3734,7 +3737,7 @@ struct task_struct *oal_thread_create_etc(int (*threadfn)(void *data),
 
     /* set thread priority and schedule policy */
     param.sched_priority = prio;
-    ret = sched_setscheduler(tsk, policy, &param);
+    ret = oal_sched_setscheduler(tsk, policy, &param);
     if(OAL_UNLIKELY(ret))
     {
         oal_print_hi11xx_log(HI11XX_LOG_ERR, "%s sched_setscheduler failed! ret =%d, prio=%d",namefmt, ret, prio);
@@ -3807,7 +3810,7 @@ void oal_set_thread_property_etc(struct task_struct *p,int policy,
 
     oal_print_hi11xx_log(HI11XX_LOG_INFO, "set thread scheduler policy %d", policy);
 
-    if(sched_setscheduler(p, policy, (struct sched_param *)param))
+    if(oal_sched_setscheduler(p, policy, (struct sched_param *)param))
     {
         oal_print_hi11xx_log(HI11XX_LOG_ERR, "[Error]set scheduler failed! %d", policy);
     }

@@ -234,13 +234,20 @@ int32 set_board_pmu_clk32k(struct platform_device *pdev)
 	PS_PRINT_DBG("in func\n");
 	dev = &pdev->dev;
 	clk_name = g_board_info.clk_32k_name;
-	clk = devm_clk_get(dev, "clk_pmu32kb");
-    if (NULL == clk)
-	{
+	clk = devm_clk_get_optional(dev, "clk_pmu32kb");
+    if (IS_ERR(clk))
+    {
         PS_PRINT_ERR("Get 32k clk %s failed!!!\n", clk_name);
         CHR_EXCEPTION(CHR_WIFI_DEV(CHR_WIFI_DEV_EVENT_CHIP, CHR_WIFI_DEV_ERROR_32K_CLK));
         return BOARD_FAIL;
-	}
+    }
+    if (!clk)
+    {
+        /* PMIC SPMI is disabled on the minimal bring-up DT; assume the
+         * bootloader left the 32k gate enabled and continue. */
+        PS_PRINT_WARNING("32k clk %s not found, continuing without enable\n", clk_name);
+        return BOARD_SUCC;
+    }
 	g_board_info.clk_32k = clk;
 
 	ret = clk_prepare_enable(clk);

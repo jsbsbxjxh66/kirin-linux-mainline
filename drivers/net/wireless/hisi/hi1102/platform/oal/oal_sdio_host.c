@@ -29,7 +29,11 @@ extern "C" {
 #include <linux/mmc/sdio_ids.h>
 #include <linux/mmc/sdio_func.h>
 #include <linux/mmc/host.h>
+#include <linux/of.h>
+#include <linux/of_platform.h>
 #include <linux/pm_runtime.h>
+#include <linux/mm.h>
+#include <linux/vmalloc.h>
 #include <linux/random.h>
 #include "oal_hcc_host_if.h"
 #include "oal_thread.h"
@@ -96,15 +100,76 @@ OAL_STATIC oal_int32 _oal_sdio_transfer_scatt(struct oal_sdio *hi_sdio, oal_int3
                         oal_uint32 rw_sz);
 extern oal_void hcc_change_state_exception(oal_void);
 /*notify the mmc to probe sdio device.*/
+static int oal_sdio_find_mmc_host_child(struct device *dev, void *data)
+{
+    struct mmc_host **mmc = data;
+
+    if (dev->class && dev->class->name &&
+        !strcmp(dev->class->name, "mmc_host"))
+    {
+        *mmc = container_of(dev, struct mmc_host, class_dev);
+        return 1;
+    }
+    return 0;
+}
+
+static struct mmc_host *oal_sdio_get_mmc2_host(void)
+{
+    struct device_node *aliases;
+    struct device_node *np = NULL;
+    struct platform_device *pdev;
+    struct mmc_host *mmc = NULL;
+    const char *path;
+
+    /* Board aliases: mmc2 = &dwmmc2 (the Hi1102 SDIO slot). */
+    aliases = of_find_node_by_path("/aliases");
+    if (aliases)
+    {
+        path = of_get_property(aliases, "mmc2", NULL);
+        if (path)
+            np = of_find_node_by_path(path);
+        of_node_put(aliases);
+    }
+    if (!np)
+        return NULL;
+
+    pdev = of_find_device_by_node(np);
+    of_node_put(np);
+    if (!pdev)
+        return NULL;
+
+    device_for_each_child(&pdev->dev, &mmc, oal_sdio_find_mmc_host_child);
+    put_device(&pdev->dev);
+
+    return mmc;
+}
+
 oal_void dw_mci_sdio_card_detect_change(oal_void);
 __weak oal_void dw_mci_sdio_card_detect_change(oal_void)
 {
     struct oal_sdio *hi_sdio = _hi_sdio_;
+    struct mmc_host *mmc;
 
     if (hi_sdio != OAL_PTR_NULL && hi_sdio->func != OAL_PTR_NULL &&
         hi_sdio->func->card != OAL_PTR_NULL)
     {
         mmc_detect_change(hi_sdio->func->card->host, 0);
+        return;
+    }
+
+    /*
+     * First probe: no sdio_func yet.  Find the SDIO controller (mmc2) and
+     * schedule a rescan.  dwmmc2 is described as non-removable, and MMC
+     * core only allows one rescan for such hosts (rescan_entered), so clear
+     * the flag before rescheduling.  The vendor dw_mmc card_work waited
+     * card-detect-delay (200 ms) after power-on; keep the same delay so the
+     * Hi1102 has time to come up after the power-on GPIO toggle.
+     */
+    mmc = oal_sdio_get_mmc2_host();
+    if (mmc != OAL_PTR_NULL)
+    {
+        mmc->rescan_entered = 0;
+        mmc_detect_change(mmc, msecs_to_jiffies(200));
         return;
     }
 
@@ -361,7 +426,7 @@ struct task_struct *oal_thread_create(int (*threadfn)(void *data),
 
     /* set thread priority and schedule policy */
     param.sched_priority = prio;
-    ret = sched_setscheduler(tsk, policy, &param);
+    ret = oal_sched_setscheduler(tsk, policy, &param);
     if(OAL_UNLIKELY(ret))
     {
         OAL_IO_PRINT("%s sched_setscheduler failed! ret =%d, prio=%d\n",namefmt, ret, prio);
@@ -1159,7 +1224,7 @@ void oal_set_thread_property(struct task_struct *p,int policy,
     OAL_BUG_ON(!param);
     OAL_IO_PRINT("set thread scheduler policy %d\n", policy);
 
-    if(sched_setscheduler(p, policy, param))
+    if(oal_sched_setscheduler(p, policy, (struct sched_param *)param))
     {
         OAL_IO_PRINT("[Error]set scheduler failed! %d\n", policy);
     }

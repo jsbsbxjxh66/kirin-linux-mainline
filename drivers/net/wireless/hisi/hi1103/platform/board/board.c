@@ -304,18 +304,25 @@ int32 set_board_pmu_clk32k_etc(struct platform_device *pdev)
     clk_name = g_board_info_etc.clk_32k_name;
     if (BOARD_VERSION_HI1102 == get_hi110x_subchip_type())
     {
-        clk = devm_clk_get(dev, "clk_pmu32kb");
+        clk = devm_clk_get_optional(dev, "clk_pmu32kb");
     }
     else
     {
-        clk = devm_clk_get(dev, clk_name);
+        clk = devm_clk_get_optional(dev, clk_name);
     }
 
-    if (NULL == clk)
+    if (IS_ERR(clk))
     {
         PS_PRINT_ERR("Get 32k clk %s failed!!!\n", clk_name);
         CHR_EXCEPTION_REPORT(CHR_PLATFORM_EXCEPTION_EVENTID, CHR_SYSTEM_WIFI, CHR_LAYER_DEV, CHR_WIFI_DEV_EVENT_CHIP, CHR_WIFI_DEV_ERROR_32K_CLK);
         return BOARD_FAIL;
+    }
+    if (!clk)
+    {
+        /* PMIC SPMI is disabled on the minimal bring-up DT; assume the
+         * bootloader left the 32k gate enabled and continue. */
+        PS_PRINT_WARNING("32k clk %s not found, continuing without enable\n", clk_name);
+        return BOARD_SUCC;
     }
     g_board_info_etc.clk_32k = clk;
 

@@ -30,7 +30,11 @@ extern "C" {
 #include <linux/mmc/sdio_ids.h>
 #include <linux/mmc/sdio_func.h>
 #include <linux/mmc/host.h>
+#include <linux/of.h>
+#include <linux/of_platform.h>
 #include <linux/pm_runtime.h>
+#include <linux/mm.h>
+#include <linux/vmalloc.h>
 #include <linux/random.h>
 #include "oal_hcc_host_if.h"
 #include "oal_thread.h"
@@ -131,15 +135,76 @@ OAL_STATIC oal_void oal_sdio_bus_exit(struct oal_sdio* hi_sdio);
 OAL_STATIC oal_int32 oal_sdio_wakeup_dev(struct oal_sdio *hi_sdio);
 
 /*notify the mmc to probe sdio device.*/
+static int oal_sdio_find_mmc_host_child(struct device *dev, void *data)
+{
+    struct mmc_host **mmc = data;
+
+    if (dev->class && dev->class->name &&
+        !strcmp(dev->class->name, "mmc_host"))
+    {
+        *mmc = container_of(dev, struct mmc_host, class_dev);
+        return 1;
+    }
+    return 0;
+}
+
+static struct mmc_host *oal_sdio_get_mmc2_host(void)
+{
+    struct device_node *aliases;
+    struct device_node *np = NULL;
+    struct platform_device *pdev;
+    struct mmc_host *mmc = NULL;
+    const char *path;
+
+    /* Board aliases: mmc2 = &dwmmc2 (the Hi1102 SDIO slot). */
+    aliases = of_find_node_by_path("/aliases");
+    if (aliases)
+    {
+        path = of_get_property(aliases, "mmc2", NULL);
+        if (path)
+            np = of_find_node_by_path(path);
+        of_node_put(aliases);
+    }
+    if (!np)
+        return NULL;
+
+    pdev = of_find_device_by_node(np);
+    of_node_put(np);
+    if (!pdev)
+        return NULL;
+
+    device_for_each_child(&pdev->dev, &mmc, oal_sdio_find_mmc_host_child);
+    put_device(&pdev->dev);
+
+    return mmc;
+}
+
 oal_void dw_mci_sdio_card_detect_change(oal_void);
 __weak oal_void dw_mci_sdio_card_detect_change(oal_void)
 {
     struct oal_sdio *hi_sdio = _hi_sdio_;
+    struct mmc_host *mmc;
 
     if (hi_sdio != OAL_PTR_NULL && hi_sdio->func != OAL_PTR_NULL &&
         hi_sdio->func->card != OAL_PTR_NULL)
     {
         mmc_detect_change(hi_sdio->func->card->host, 0);
+        return;
+    }
+
+    /*
+     * First probe: no sdio_func yet.  Find the SDIO controller (mmc2) and
+     * schedule a rescan.  dwmmc2 is described as non-removable, and MMC
+     * core only allows one rescan for such hosts (rescan_entered), so clear
+     * the flag before rescheduling.  The vendor dw_mmc card_work waited
+     * card-detect-delay (200 ms) after power-on; keep the same delay so the
+     * Hi1102 has time to come up after the power-on GPIO toggle.
+     */
+    mmc = oal_sdio_get_mmc2_host();
+    if (mmc != OAL_PTR_NULL)
+    {
+        mmc->rescan_entered = 0;
+        mmc_detect_change(mmc, msecs_to_jiffies(200));
         return;
     }
 
@@ -1525,6 +1590,9 @@ OAL_STATIC oal_int32 oal_sdio_patch_writesb(struct oal_sdio *pst_sdio, oal_uint8
 {
 #ifdef CONFIG_MMC
     oal_int32 ret = OAL_SUCC;
+    oal_uint32 copy_len = len;
+    oal_uint8 *dma_buf = buf;
+    oal_uint8 *tmp_buf = NULL;
 
     struct sdio_func *func = pst_sdio->func;
 
@@ -1545,9 +1613,28 @@ OAL_STATIC oal_int32 oal_sdio_patch_writesb(struct oal_sdio *pst_sdio, oal_uint8
 
     len  = HISDIO_ALIGN_4_OR_BLK(len);
 
+    /*
+     * Command strings are built on the caller's stack.  Mainline arm64 uses
+     * CONFIG_VMAP_STACK, so a kernel stack address is a vmalloc address and
+     * cannot be handed to the MMC host's IDMAC (virt_to_page() would map the
+     * wrong physical page).  Copy vmalloc/stack buffers into a linear kmalloc
+     * buffer before sdio_writesb().
+     */
+    if (is_vmalloc_addr(buf))
+    {
+        tmp_buf = kzalloc(len, GFP_KERNEL);
+        if (NULL == tmp_buf)
+        {
+            oal_print_hi11xx_log(HI11XX_LOG_ERR, "oal_sdio_patch_writesb alloc %u failed", len);
+            return -OAL_ENOMEM;
+        }
+        memcpy(tmp_buf, buf, copy_len);
+        dma_buf = tmp_buf;
+    }
+
     //if(len < HISDIO_BLOCK_SIZE){
     sdio_claim_host(func);
-    ret = oal_sdio_writesb(func, HISDIO_REG_FUNC1_FIFO, buf, len);
+    ret = oal_sdio_writesb(func, HISDIO_REG_FUNC1_FIFO, dma_buf, len);
     if (ret < 0)
     {
         oal_print_hi11xx_log(HI11XX_LOG_ERR, "oal_sdio_writesb error:%d", ret);
@@ -1556,6 +1643,11 @@ OAL_STATIC oal_int32 oal_sdio_patch_writesb(struct oal_sdio *pst_sdio, oal_uint8
     //}else{
     //    ret = hi110x_sdio_rw_sg(func, SDIO_WRITE, buf, len);
     //}
+
+    if (NULL != tmp_buf)
+    {
+        kfree(tmp_buf);
+    }
 
     return ret;
 #else

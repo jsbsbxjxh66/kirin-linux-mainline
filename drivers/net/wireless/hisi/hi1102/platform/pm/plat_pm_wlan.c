@@ -27,6 +27,7 @@
 
 #include "plat_type.h"
 //#include "plat_debug.h"
+#include "board.h"
 #include "plat_pm_wlan.h"
 #include "plat_pm.h"
 
@@ -70,6 +71,8 @@ void wlan_pm_wdg_timeout(struct timer_list *t);
 int32 wlan_pm_wakeup_done_callback(void *data);
 int32 wlan_pm_close_done_callback(void *data);
 int32 wlan_pm_open_bcpu_done_callback(void *data);
+oal_uint hi110x_plat_wlan_open_bcpu(oal_void);
+int hi110x_plat_get_bwkup_gpio(void);
 int32 wlan_pm_close_bcpu_done_callback(void *data);
 int32 wlan_pm_halt_bcpu_done_callback(void *data);
 
@@ -944,6 +947,34 @@ oal_uint  wlan_pm_open_bcpu(oal_void)
         return  OAL_FAIL;
     }
 }
+
+/*
+ * Release the BCPU (BT/GPS CPU) from reset for the standalone mainline
+ * BT/GPS bridge (hci_hi110x.ko).  While Wi-Fi is up the board code leaves
+ * the BCPU parked in reset; the vendor stack sends H2D_MSG_RESET_BCPU over
+ * the SDIO/HCC channel before opening any BFGX subsystem.  Without this the
+ * BCPU never answers the UART open-BT handshake.
+ */
+oal_uint hi110x_plat_wlan_open_bcpu(oal_void)
+{
+    if (wlan_is_shutdown())
+    {
+        OAM_ERROR_LOG0(0, OAM_SF_PWR, "open_bcpu: wlan is shutdown");
+        return OAL_FAIL;
+    }
+
+    return wlan_pm_open_bcpu();
+}
+EXPORT_SYMBOL_GPL(hi110x_plat_wlan_open_bcpu);
+
+/* BFGN wake-up line level (BCPU -> host).  Exported so the mainline
+ * BT/GPS bridge can wait for BCPU boot/wake-up before sending UART
+ * commands, mirroring the vendor plat_pm wake-up state machine. */
+int hi110x_plat_get_bwkup_gpio(void)
+{
+    return board_get_bwkup_gpio_val();
+}
+EXPORT_SYMBOL_GPL(hi110x_plat_get_bwkup_gpio);
 
 
 oal_uint wlan_pm_wakeup_host(void)

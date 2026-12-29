@@ -11,6 +11,9 @@
 #include <linux/mmc/sdio_ids.h>
 #include <linux/mmc/sdio_func.h>
 #include <linux/mmc/host.h>
+#include <linux/slab.h>
+#include <linux/mm.h>
+#include <linux/vmalloc.h>
 /*lint +e322*//*lint +e7*/
 
 #include "oal_sdio.h"
@@ -46,6 +49,9 @@
 int32 sdio_patch_writesb(uint8* buf, uint32 len)
 {
     int ret;
+    uint32 copy_len = len;
+    uint8 *dma_buf = buf;
+    uint8 *tmp_buf = NULL;
     struct pm_drv_data *pm_data = pm_get_drvdata();
 
     struct sdio_func *func = pm_data->pst_wlan_pm_info->pst_sdio->func;
@@ -67,9 +73,28 @@ int32 sdio_patch_writesb(uint8* buf, uint32 len)
 
     len  = HISDIO_ALIGN_4_OR_BLK(len);
 
+    /*
+     * Command strings are built on the caller's stack.  Mainline arm64 uses
+     * CONFIG_VMAP_STACK, so a kernel stack address is a vmalloc address and
+     * cannot be handed to the MMC host's IDMAC (virt_to_page() would map the
+     * wrong physical page).  Copy vmalloc/stack buffers into a linear kmalloc
+     * buffer before sdio_writesb().
+     */
+    if (is_vmalloc_addr(buf))
+    {
+        tmp_buf = kzalloc(len, GFP_KERNEL);
+        if (NULL == tmp_buf)
+        {
+            PS_PRINT_ERR("sdio_patch_writesb alloc %u failed\n", len);
+            return -OAL_ENOMEM;
+        }
+        memcpy(tmp_buf, buf, copy_len);
+        dma_buf = tmp_buf;
+    }
+
     //if(len < HISDIO_BLOCK_SIZE){
     sdio_claim_host(func);
-    ret = oal_sdio_writesb(func, HISDIO_REG_FUNC1_FIFO, buf, len);
+    ret = oal_sdio_writesb(func, HISDIO_REG_FUNC1_FIFO, dma_buf, len);
     if (ret < 0)
     {
         PS_PRINT_ERR("oal_sdio_writesb error:%d\n", ret);
@@ -78,6 +103,11 @@ int32 sdio_patch_writesb(uint8* buf, uint32 len)
     //}else{
     //    ret = hi110x_sdio_rw_sg(func, SDIO_WRITE, buf, len);
     //}
+
+    if (NULL != tmp_buf)
+    {
+        kfree(tmp_buf);
+    }
 
     return ret;
 }

@@ -120,6 +120,8 @@ void wlan_pm_wdg_timeout_etc(struct timer_list *t);
 int32 wlan_pm_wakeup_done_callback_etc(void *data);
 int32 wlan_pm_close_done_callback_etc(void *data);
 int32 wlan_pm_open_bcpu_done_callback_etc(void *data);
+oal_uint hi110x_plat_wlan_open_bcpu(oal_void);
+int hi110x_plat_get_bwkup_gpio(void);
 int32 wlan_pm_close_bcpu_done_callback_etc(void *data);
 int32 wlan_pm_halt_bcpu_done_callback_etc(void *data);
 int32 wlan_pm_stop_wdg_etc(struct wlan_pm_s *pst_wlan_pm_info);
@@ -1506,6 +1508,34 @@ oal_uint  wlan_pm_open_bcpu_etc(oal_void)
     }
 }
 
+/*
+ * Release the BCPU (BT/GPS CPU) from reset for the standalone mainline
+ * BT/GPS bridge (hci_hi110x.ko).  While Wi-Fi is up the board code leaves
+ * the BCPU parked in reset; the vendor stack sends H2D_MSG_RESET_BCPU over
+ * the SDIO/HCC channel before opening any BFGX subsystem.  Without this the
+ * BCPU never answers the UART open-BT handshake.
+ */
+oal_uint hi110x_plat_wlan_open_bcpu(oal_void)
+{
+    if (wlan_is_shutdown_etc())
+    {
+        OAM_ERROR_LOG0(0, OAM_SF_PWR, "open_bcpu: wlan is shutdown");
+        return OAL_FAIL;
+    }
+
+    return wlan_pm_open_bcpu_etc();
+}
+EXPORT_SYMBOL_GPL(hi110x_plat_wlan_open_bcpu);
+
+/* BFGN wake-up line level (BCPU -> host).  Exported so the mainline
+ * BT/GPS bridge can wait for BCPU boot/wake-up before sending UART
+ * commands, mirroring the vendor plat_pm wake-up state machine. */
+int hi110x_plat_get_bwkup_gpio(void)
+{
+    return board_get_bwkup_gpio_val_etc();
+}
+EXPORT_SYMBOL_GPL(hi110x_plat_get_bwkup_gpio);
+
 
 oal_uint wlan_pm_wakeup_host_etc(void)
 {
@@ -2071,7 +2101,7 @@ void wlan_pm_wdg_timeout_etc(struct timer_list *t)
     pm_data->ul_packet_total_cnt+= g_pm_wifi_rxtx_count;
     if(time_after(jiffies, pm_data->ul_packet_check_time))
     {
-        oal_print_hi11xx_log(HI11XX_LOG_WARN, "pkt_num:WIFI[%d]", pm_data->ul_packet_total_cnt);
+        oal_print_hi11xx_log(HI11XX_LOG_DBG, "pkt_num:WIFI[%d]", pm_data->ul_packet_total_cnt);
         pm_data->ul_packet_check_time = jiffies + msecs_to_jiffies(WLAN_PACKET_CHECK_TIME);
     }
 

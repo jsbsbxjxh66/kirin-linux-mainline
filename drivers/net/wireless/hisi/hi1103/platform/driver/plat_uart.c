@@ -896,6 +896,10 @@ int32 release_tty_drv_etc(void *pm_data)
     return error;
 }
 
+#if N_HW_BFG >= NR_LDISCS
+#error "N_HW_BFG must be a free line-discipline slot below NR_LDISCS"
+#endif
+
 STATIC struct tty_ldisc_ops ps_ldisc_ops = {
     .num            = N_HW_BFG,
     .name           = "n_ps",

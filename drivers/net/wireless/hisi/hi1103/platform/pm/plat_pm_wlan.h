@@ -39,7 +39,7 @@
 
 #define WLAN_SDIO_MSG_RETRY_NUM         (3)
 #define WLAN_WAKEUP_FAIL_MAX_TIMES      (1)     /* 连续多少次wakeup失败，可进入DFR流程 */
-#define WLAN_PACKET_CHECK_TIME          (5000)  /* 唤醒后，每5s打印一次报文个数用于持锁是否异常的debug*/
+#define WLAN_PACKET_CHECK_TIME          (60000)  /* 唤醒后，每5s打印一次报文个数用于持锁是否异常的debug*/
 #define WLAN_SLEEP_FORBID_CHECK_TIME    (2*60*1000) /* 连续2分钟sleep forbid*/
 
 

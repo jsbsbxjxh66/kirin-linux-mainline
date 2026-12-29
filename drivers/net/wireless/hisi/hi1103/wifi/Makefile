@@ -1,1 +1,1 @@
-obj-y += 1103/
+obj-$(CONFIG_HISI_CONNECTIVITY_HI1103) += 1103/

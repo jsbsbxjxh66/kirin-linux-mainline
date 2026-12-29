@@ -403,6 +403,7 @@ oal_int32  wal_main_init(oal_void)
     {
         OAM_WARNING_LOG1(0, OAM_SF_ANY, "{wal_main_init::wal_cfg80211_init has a wrong return value [%d]!}\r\n", ul_ret);
 
+        wal_hipriv_remove_proc();
         frw_timer_delete_all_timer();
         return -OAL_EFAIL;
     }

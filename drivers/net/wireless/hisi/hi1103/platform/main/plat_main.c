@@ -98,7 +98,7 @@ oal_int32  plat_init_etc(oal_void)
         OAL_IO_PRINT("oal_wifi_platform_load_dev fail:%d\r\n",l_return);
         goto wifi_load_sdio_fail;
     }
-#ifdef CONFIG_HWCONNECTIVITY
+#if defined(CONFIG_HWCONNECTIVITY) || defined(CONFIG_HI110X_KERNEL_MODULES_BUILD_SUPPORT)
     l_return = hw_misc_connectivity_init_etc();
     if (OAL_SUCC != l_return)
     {
@@ -208,7 +208,7 @@ oal_main_init_fail:
     #ifdef HAVE_HISI_NFC
     hi_wlan_power_off_etc();
     #endif
-#ifdef CONFIG_HWCONNECTIVITY
+#if defined(CONFIG_HWCONNECTIVITY) || defined(CONFIG_HI110X_KERNEL_MODULES_BUILD_SUPPORT)
     hw_misc_connectivity_exit_etc();
 hw_misc_connectivity_init_fail:
 #endif
@@ -222,10 +222,13 @@ plat_exception_rst_init_fail:
 chr_miscdevs_init_fail:
 #endif
 
+board_init_fail:
 #if (_PRE_OS_VERSION_LINUX == _PRE_OS_VERSION)
+     /* Also reached directly when hi110x_board_init_etc() fails: unregister
+      * the platform driver before the module image is freed, otherwise a
+      * later insmod sees "Driver 'hi110x_board' is already registered". */
      hi110x_board_exit_etc();
 #endif
-board_init_fail:
 #ifdef CONFIG_HUAWEI_DSM
     /*dmd驱动问题，此处释放会概率性触发dmd驱动死机，
       dmd流程注销和poll存在冲突*/
@@ -256,7 +259,7 @@ oal_void plat_exit_etc(oal_void)
     oam_main_exit_etc();
 
 #if (_PRE_OS_VERSION_LINUX == _PRE_OS_VERSION)
-#ifdef CONFIG_HWCONNECTIVITY
+#if defined(CONFIG_HWCONNECTIVITY) || defined(CONFIG_HI110X_KERNEL_MODULES_BUILD_SUPPORT)
     hw_misc_connectivity_exit_etc();
 #endif
 #endif
@@ -439,9 +442,15 @@ oal_void  plat_sysfs_exit_etc(oal_void)
 oal_module_init(plat_sysfs_init_etc);
 oal_module_exit(plat_sysfs_exit_etc);
 #else
-//#ifdef CONFIG_HI1102_PLATFORM_MODULE
+#ifdef MODULE
 oal_module_init(plat_init_etc);
 oal_module_exit(plat_exit_etc);
+#else
+/* Built-in: net/wireless is linked before drivers/mmc in drivers/Makefile,
+ * so device_initcall would run before dwmmc2 probes and SDIO enumeration
+ * cannot find mmc2.  Defer to late_initcall, after all MMC host drivers. */
+late_initcall(plat_init_etc);
+#endif
 #endif
 
 

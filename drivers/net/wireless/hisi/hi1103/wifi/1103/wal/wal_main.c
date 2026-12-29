@@ -535,6 +535,7 @@ oal_int32  wal_main_init_etc(oal_void)
     {
         OAM_WARNING_LOG1(0, OAM_SF_ANY, "{wal_main_init_etc::wal_cfg80211_init_etc has a wrong return value [%d]!}\r\n", ul_ret);
 
+        wal_hipriv_remove_proc_etc();
         frw_timer_delete_all_timer_etc();
         return -OAL_EFAIL;
     }

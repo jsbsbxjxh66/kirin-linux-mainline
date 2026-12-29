@@ -515,7 +515,10 @@ OAL_STATIC OAL_INLINE oal_void  oal_mdelay(oal_uint u_loops)
 
 OAL_STATIC OAL_INLINE oal_uint32  oal_kallsyms_lookup_name(OAL_CONST oal_uint8 *uc_var_name)
 {
-    return kallsyms_lookup_name(uc_var_name);
+    /* kallsyms_lookup_name is not exported on mainline; SDT global-var
+     * command is not used on this port. */
+    (void)uc_var_name;
+    return 0;
 }
 
 

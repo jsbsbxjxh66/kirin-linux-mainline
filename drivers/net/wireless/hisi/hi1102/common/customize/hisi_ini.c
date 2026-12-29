@@ -43,6 +43,7 @@ static int32 ko_read_line(INI_FILE *fp, char *addr)
     int32 l_ret;
     int8  auc_tmp[MAX_READ_LINE_NUM] = {0};
     int32 cnt = 0;
+    int64 start_pos = fp->f_pos;
 
     l_ret = kernel_read(fp, auc_tmp, MAX_READ_LINE_NUM, &fp->f_pos);
     if (0 > l_ret)
@@ -72,8 +73,11 @@ static int32 ko_read_line(INI_FILE *fp, char *addr)
         return INI_FAILED;
     }
 
-    /* change file pos to next line */
-    fp->f_pos += (cnt + 1);
+    /*
+     * kernel_read() positions the file after the whole block it read, but
+     * only the first line was consumed.  Rewind to just past that line.
+     */
+    fp->f_pos = start_pos + cnt + 1;
 
     return l_ret;
 }

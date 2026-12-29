@@ -585,6 +585,7 @@ OAL_STATIC OAL_CONST oal_wiphy_vendor_command_stru wal_vendor_cmds[] =
             .subcmd = GSCAN_SUBCMD_GET_CHANNEL_LIST
         },
         .flags = WIPHY_VENDOR_CMD_NEED_WDEV | WIPHY_VENDOR_CMD_NEED_NETDEV,
+        .policy = VENDOR_CMD_RAW_DATA,
         .doit = wal_cfgvendor_get_channel_list
     },
 
@@ -594,6 +595,7 @@ OAL_STATIC OAL_CONST oal_wiphy_vendor_command_stru wal_vendor_cmds[] =
             .subcmd = ANDR_WIFI_SET_COUNTRY
         },
         .flags = WIPHY_VENDOR_CMD_NEED_WDEV | WIPHY_VENDOR_CMD_NEED_NETDEV,
+        .policy = VENDOR_CMD_RAW_DATA,
         .doit = wal_cfgvendor_set_country
     },
     {
@@ -602,6 +604,7 @@ OAL_STATIC OAL_CONST oal_wiphy_vendor_command_stru wal_vendor_cmds[] =
             .subcmd = ANDR_WIFI_SUBCMD_GET_FEATURE_SET
         },
         .flags = WIPHY_VENDOR_CMD_NEED_WDEV | WIPHY_VENDOR_CMD_NEED_NETDEV,
+        .policy = VENDOR_CMD_RAW_DATA,
         .doit = wal_cfgvendor_get_feature_set
     },
     {
@@ -610,6 +613,7 @@ OAL_STATIC OAL_CONST oal_wiphy_vendor_command_stru wal_vendor_cmds[] =
             .subcmd = ANDR_WIFI_RANDOM_MAC_OUI
         },
         .flags = WIPHY_VENDOR_CMD_NEED_WDEV | WIPHY_VENDOR_CMD_NEED_NETDEV,
+        .policy = VENDOR_CMD_RAW_DATA,
         .doit = wal_cfgvendor_set_random_mac_oui
     },
     {
@@ -618,6 +622,7 @@ OAL_STATIC OAL_CONST oal_wiphy_vendor_command_stru wal_vendor_cmds[] =
             .subcmd = DEBUG_GET_FEATURE
         },
         .flags = WIPHY_VENDOR_CMD_NEED_WDEV | WIPHY_VENDOR_CMD_NEED_NETDEV,
+        .policy = VENDOR_CMD_RAW_DATA,
         .doit = wal_cfgvendor_dbg_get_feature
     },
     {
@@ -626,6 +631,7 @@ OAL_STATIC OAL_CONST oal_wiphy_vendor_command_stru wal_vendor_cmds[] =
             .subcmd = DEBUG_GET_VER
         },
         .flags = WIPHY_VENDOR_CMD_NEED_WDEV | WIPHY_VENDOR_CMD_NEED_NETDEV,
+        .policy = VENDOR_CMD_RAW_DATA,
         .doit = wal_cfgvendor_dbg_get_version
     },
     {
@@ -634,6 +640,7 @@ OAL_STATIC OAL_CONST oal_wiphy_vendor_command_stru wal_vendor_cmds[] =
             .subcmd = DEBUG_GET_RING_STATUS
         },
         .flags = WIPHY_VENDOR_CMD_NEED_WDEV | WIPHY_VENDOR_CMD_NEED_NETDEV,
+        .policy = VENDOR_CMD_RAW_DATA,
         .doit = wal_cfgvendor_dbg_get_ring_status
     },
     {
@@ -642,6 +649,7 @@ OAL_STATIC OAL_CONST oal_wiphy_vendor_command_stru wal_vendor_cmds[] =
             .subcmd = DEBUG_TRIGGER_MEM_DUMP
         },
         .flags = WIPHY_VENDOR_CMD_NEED_WDEV | WIPHY_VENDOR_CMD_NEED_NETDEV,
+        .policy = VENDOR_CMD_RAW_DATA,
         .doit = wal_cfgvendor_dbg_trigger_mem_dump
     },
     {
@@ -650,6 +658,7 @@ OAL_STATIC OAL_CONST oal_wiphy_vendor_command_stru wal_vendor_cmds[] =
             .subcmd = DEBUG_START_LOGGING
         },
         .flags = WIPHY_VENDOR_CMD_NEED_WDEV | WIPHY_VENDOR_CMD_NEED_NETDEV,
+        .policy = VENDOR_CMD_RAW_DATA,
         .doit = wal_cfgvendor_dbg_start_logging
     },
     {
@@ -658,6 +667,7 @@ OAL_STATIC OAL_CONST oal_wiphy_vendor_command_stru wal_vendor_cmds[] =
             .subcmd = DEBUG_GET_RING_DATA
         },
         .flags = WIPHY_VENDOR_CMD_NEED_WDEV | WIPHY_VENDOR_CMD_NEED_NETDEV,
+        .policy = VENDOR_CMD_RAW_DATA,
         .doit = wal_cfgvendor_dbg_get_ring_data
     },
     {
@@ -666,6 +676,7 @@ OAL_STATIC OAL_CONST oal_wiphy_vendor_command_stru wal_vendor_cmds[] =
             .subcmd = LSTATS_SUBCMD_GET_INFO
         },
         .flags = WIPHY_VENDOR_CMD_NEED_WDEV | WIPHY_VENDOR_CMD_NEED_NETDEV,
+        .policy = VENDOR_CMD_RAW_DATA,
         .doit = wal_cfgvendor_lstats_get_info
     }
 };

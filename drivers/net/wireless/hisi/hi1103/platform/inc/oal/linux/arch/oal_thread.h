@@ -22,6 +22,7 @@ extern "C" {
 #include <asm/param.h>
 #include <linux/timer.h>
 #include <linux/sched.h>
+#include <uapi/linux/sched/types.h>
 #include <linux/kthread.h>
 
 /*****************************************************************************
@@ -68,7 +69,18 @@ typedef struct task_struct          oal_task_stru;
     ||(_PRE_CONFIG_TARGET_PRODUCT == _PRE_TARGET_PRODUCT_TYPE_WS835DMB))
 #define oal_sched_setscheduler sched_setscheduler_export
 #elif(_PRE_CONFIG_TARGET_PRODUCT == _PRE_TARGET_PRODUCT_TYPE_1102COMMON)
-#define oal_sched_setscheduler sched_setscheduler
+static inline int oal_sched_setscheduler(struct task_struct *p, int policy,
+					 const struct sched_param *param)
+{
+	struct sched_attr attr = {
+		.size = sizeof(attr),
+		.sched_policy = policy,
+		.sched_priority = param ? param->sched_priority : 0,
+	};
+
+	/* sched_setscheduler is not exported; sched_setattr_nocheck is. */
+	return sched_setattr_nocheck(p, &attr);
+}
 #endif
 #define oal_set_user_nice          set_user_nice
 

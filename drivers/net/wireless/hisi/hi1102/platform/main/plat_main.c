@@ -218,9 +218,12 @@ oal_main_init_fail:
     hi_wlan_power_off();
     #endif
 
-#if (_PRE_OS_VERSION_LINUX == _PRE_OS_VERSION)
-    hi110x_board_exit();
 board_init_fail:
+#if (_PRE_OS_VERSION_LINUX == _PRE_OS_VERSION)
+    /* Also reached directly when hi110x_board_init() fails: unregister the
+     * platform driver before the module image is freed, otherwise a later
+     * insmod sees "Driver 'hi110x_board' is already registered". */
+    hi110x_board_exit();
 #endif
 #ifdef CONFIG_HI1102_PLAT_HW_CHR
     chr_miscdevs_exit();
@@ -402,9 +405,15 @@ oal_void  plat_sysfs_exit(oal_void)
 oal_module_init(plat_sysfs_init);
 oal_module_exit(plat_sysfs_exit);
 #else
-//#ifdef CONFIG_HI1102_PLATFORM_MODULE
+#ifdef MODULE
 oal_module_init(plat_init);
 oal_module_exit(plat_exit);
+#else
+/* Built-in: net/wireless is linked before drivers/mmc in drivers/Makefile,
+ * so device_initcall would run before dwmmc2 probes and SDIO enumeration
+ * cannot find mmc2.  Defer to late_initcall, after all MMC host drivers. */
+late_initcall(plat_init);
+#endif
 #endif
 
 
