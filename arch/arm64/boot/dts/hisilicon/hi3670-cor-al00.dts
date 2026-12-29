@@ -137,7 +137,7 @@
 	 * reads "hi110x,subchip_type" from this node to pick the firmware
 	 * table; without it the driver silently defaults to Hi1102.  The
 	 * retail image ships Hi1102 V100R001C03B07SP02 firmware in
-	 * /vendor/firmware (no hi1102a/ directory), so pin it explicitly
+	 * /lib/firmware (no hi1102a/ directory), so pin it explicitly
 	 * rather than relying on the fallback.
 	 */
 	hi110x {
@@ -156,12 +156,13 @@
 	 * Hi1102 connectivity power/reset GPIOs (retail DTS: hi1102 node).
 	 * power-on retail triplet <0xc9 7 0> = gpio4 pin 7; the XLDO pinmux
 	 * triplet <0x59 5 0> = gpio6 pin 5 (GPIO038), driven to
-	 * xldo_gpio_level.  The board driver reads both through the gpiod
-	 * API, hence the "-gpios" suffix.
+	 * xldo_gpio_level.  board-hi1102.c passes the bare property name to
+	 * fwnode_gpiod_get_index(), which appends "-gpios"; the DT properties
+	 * therefore need the standard "-gpios" suffix.
 	 */
 	hi1102 {
 		compatible = "hisilicon,hi1102";
-		huawei,pmu_clk32b = "clk_pmu32kb";
+		huawei,pmu_clk32b = "pmu_clk32kb";
 		hi1102,power-on-gpios = <&gpio4 7 GPIO_ACTIVE_HIGH>;
 		hi1102,xldo-pinmux-gpios = <&gpio6 5 GPIO_ACTIVE_HIGH>;
 		xldo_gpio_level = <1>;
@@ -218,7 +219,7 @@
 	 */
 	hi110x_customize {
 		compatible = "hi110x,customize";
-		ini_file_name = "/vendor/etc/cfg_cor_al00_hisi.ini";
+		ini_file_name = "/lib/firmware/cfg_cor_al00_hisi.ini";
 	};
 
 	/*
@@ -1018,7 +1019,7 @@
 	};
 
 	/*
-	 * Hi1102 Bluetooth/GNSS bridge (drivers/bluetooth/hci_hi1102.c).
+	 * Hi1102 Bluetooth/GNSS bridge (drivers/bluetooth/hci_hi110x.c).
 	 * Self-contained HCI UART transport that owns ttyAMA4, decodes the
 	 * private 0x7e framing and exposes a normal hciN device plus a
 	 * de-framed GNSS stream at /dev/gnss.
@@ -1038,7 +1039,7 @@
 		compatible = "hisilicon,hi1102-bt";
 		wlan-en-supply = <&wlan_en>;
 		uart-port = "ttyAMA4";
-		status = "disabled";
+		status = "okay";
 	};
 
 	/*
@@ -1267,6 +1268,29 @@
 
 /* UART4 - Bluetooth (Hi1102 BFG) */
 &uart4 {
+	/*
+	 * Vendor hi3670.dtsi maps apb_pclk to the fixed 20 MHz HI3670_PCLK,
+	 * which has no gate.  amba_read_periphid() only enables "apb_pclk"
+	 * before reading the PrimeCell ID registers, so with a gated-off
+	 * UART4 the early read hangs/aborts before the PL011 driver (or the
+	 * display console) probes.  The vendor pclk_uart4 and clk_uart4 are
+	 * the same CRG gate (PEREN2 bit 14); mirror upstream hi3660.dtsi and
+	 * list the real gate for both clocks so the AMBA bus can enable it.
+	 */
+	clocks = <&crg_ctrl HI3670_CLK_GATE_UART4>,
+		 <&crg_ctrl HI3670_CLK_GATE_UART4>;
+	clock-names = "uartclk", "apb_pclk";
+	/*
+	 * Vendor hi-pl011 probe applies the DT "clock-rate" property
+	 * (0x69db9c0 = 111 MHz) with clk_set_rate() on UART4's clock; mainline
+	 * PL011 reads the clock rate but never programs it.  Set the same rate
+	 * through the standard assigned-clock API so the 4 Mbit/s BT baud has
+	 * enough parent clock (>= 64 MHz) and is generated accurately.
+	 */
+	assigned-clocks = <&crg_ctrl HI3670_CLK_GATE_UART4>;
+	assigned-clock-rates = <111000000>;
+	/* vendor reset-enable-flag=1, reset-controller-reg=<0x78 0x7c 0x80 14> */
+	resets = <&crg_rst 0x78 14>;
 	pinctrl-names = "default";
 	pinctrl-0 = <&uart4_pmx_func &uart4_cfg_func>;
 	status = "okay";
@@ -1568,6 +1592,15 @@
 	 * actually needs to bind to the Hi1102.
 	 */
 	cap-sdio-irq;
+	/*
+	 * Vendor dwmmc2 has "supports-highspeed" (mainline equivalent is
+	 * cap-sd-highspeed).  Without it sdio_enable_hs() is skipped, the card
+	 * stays in legacy timing, and mmc_sdio_get_max_clock() uses the CIS
+	 * max_dtr of 150 MHz while the controller is still programmed for
+	 * legacy timing.  Cap at 50 MHz until UHS/SDR104 support is validated.
+	 */
+	cap-sd-highspeed;
+	max-frequency = <50000000>;
 	keep-power-in-suspend;
 	no-sd;
 	no-mmc;
@@ -1575,7 +1608,15 @@
 	pinctrl-0 = <&sdio_pmx_func
 		     &sdio_clk_cfg_func
 		     &sdio_cfg_func>;
-	vmmc-supply = <&wlan_en>;
+	/*
+	 * No vmmc-supply: vendor dwmmc2 has none, and the Hi1102 power is
+	 * controlled by the connectivity board driver (hi1102,power-on-gpios).
+	 * Attaching the fixed 1.8V wlan_en regulator here would limit
+	 * host->ocr_avail to MMC_VDD_165_195 while the Hi1102 SDIO card reports
+	 * the standard 3.3V OCR window, making mmc_select_voltage() fail with
+	 * "no support for card's volts".  Without a vmmc regulator, dw_mmc
+	 * keeps its standard 3.3V OCR default.
+	 */
 	status = "okay";
 };
 
@@ -2055,20 +2096,25 @@
 &{/pmic_ocp_modem} { status = "disabled"; };
 
 /* ---- connectivity combo (Wi-Fi / BT / GPS) --------------------------- */
+/*
+ * Driver-visible nodes are enabled.  hi110x stays disabled: it is only the
+ * subchip_type property container read via of_find_compatible_node(), and
+ * enabling it would make the board driver probe both hi110x and hi1102.
+ */
 &{/hi110x} { status = "disabled"; };
-&{/hi1102} { status = "disabled"; };
-&hi1102_bt { status = "disabled"; };
-&{/hisi_bfgx} { status = "disabled"; };
-&{/hisi_gps} { status = "disabled"; };
-&{/hi110x_customize} { status = "disabled"; };
-&{/hisi_wifi} { status = "disabled"; };
-&clk_modem_base { status = "disabled"; };
-&clk_mdm2gps0 { status = "disabled"; };
-&clk_mdm2gps1 { status = "disabled"; };
-&clk_mdm2gps2 { status = "disabled"; };
-&clkmux_gps_ref { status = "disabled"; };
-&clk_gps_ref { status = "disabled"; };
-&dwmmc2 { status = "disabled"; };	/* Wi-Fi SDIO */
+&{/hi1102} { status = "okay"; };
+&hi1102_bt { status = "okay"; };
+&{/hisi_bfgx} { status = "okay"; };
+&{/hisi_gps} { status = "okay"; };
+&{/hi110x_customize} { status = "okay"; };
+&{/hisi_wifi} { status = "okay"; };
+&clk_modem_base { status = "okay"; };
+&clk_mdm2gps0 { status = "okay"; };
+&clk_mdm2gps1 { status = "okay"; };
+&clk_mdm2gps2 { status = "okay"; };
+&clkmux_gps_ref { status = "okay"; };
+&clk_gps_ref { status = "okay"; };
+&dwmmc2 { status = "okay"; };	/* Wi-Fi SDIO */
 
 /* ---- display stack other than simplefb ------------------------------- */
 /* ---- display stack other than simplefb ------------------------------- */
@@ -2143,7 +2189,7 @@
 &charging_core { status = "disabled"; };
 &coul_core { status = "disabled"; };
 &hisi_coul_test { status = "disabled"; };
-&wlan_en { status = "disabled"; };
+&wlan_en { status = "okay"; };
 &hinav { status = "disabled"; };
 &watchdog { status = "disabled"; };
 &tsens { status = "disabled"; };
@@ -2169,7 +2215,20 @@
 &{/rdr} { status = "disabled"; };
 &{/rdr_ap_adapter} { status = "disabled"; };
 &{/bl31-kernel-shared-memory} { status = "disabled"; };
-&spmi { status = "disabled"; };
+/*
+ * SPMI/PMIC is needed by the Hi1102 board driver: it requests the PMIC
+ * 32 kHz output gate ("clk_pmu32kb", PMIC reg 0x3f bit 0) and the vendor
+ * board code treats failure to enable it as fatal.  Keep only the 32k
+ * clock child enabled for this bring-up step; unrelated PMIC peripherals
+ * stay disabled until tested separately.
+ */
+&spmi { status = "okay"; };
+&pmic_mntn { status = "disabled"; };
+&hi6421v600_coul { status = "disabled"; };
+&pmic_rtc { status = "disabled"; };
+&hi6421v600_clk { status = "disabled"; };
+&{/soc/spmi@fff24000/pmic@0/led-controller} { status = "disabled"; };
+&{/soc/spmi@fff24000/pmic@0/ponkey} { status = "disabled"; };
 /*
  * uart0 (0xfdf02000) is the debug UART the retail firmware and EDK2
  * both use (EDK2 PcdSerialRegisterBase = 0xFDF02000), so it stays
@@ -2178,4 +2237,4 @@
  */
 &uart0 { status = "okay"; };
 &uart2 { status = "disabled"; };
-&uart4 { status = "disabled"; };	/* Bluetooth */
+&uart4 { status = "okay"; };	/* Bluetooth */

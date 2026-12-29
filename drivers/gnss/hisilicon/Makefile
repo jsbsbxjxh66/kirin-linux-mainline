@@ -1,2 +1,2 @@
 # SPDX-License-Identifier: GPL-2.0
-obj-$(CONFIG_HWGPS)		+= hw_gps/
+obj-$(CONFIG_HI110X_GPS)		+= hw_gps/

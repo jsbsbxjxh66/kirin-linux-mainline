@@ -79,8 +79,8 @@ DOWNLOAD_MODE device_download_mode_list_etc[MODE_DOWNLOAD_BUTT] = {
 /*full version*/
 ssi_file_st g_aSsiFile[2] =
 {
-    {"/system/vendor/firmware/CPU_RAM_SCHED.bin", 0x00010000},
-    {"/system/vendor/firmware/BOOT_CALLBACK.bin", 0x0001d200},
+    {"/lib/firmware/CPU_RAM_SCHED.bin", 0x00010000},
+    {"/lib/firmware/BOOT_CALLBACK.bin", 0x0001d200},
 };
 #else
 /*gnss_only uart_cfg*/
@@ -88,16 +88,16 @@ ssi_file_st g_aSsiFile[] =
 {
 #ifdef BFGX_UART_DOWNLOAD_SUPPORT
     /*gnss only*/
-    {"/system/vendor/firmware/RAM_VECTOR.bin",    0x80100800},
-    {"/system/vendor/firmware/CPU_RAM_SCHED.bin", 0x80004000},
+    {"/lib/firmware/RAM_VECTOR.bin",    0x80100800},
+    {"/lib/firmware/CPU_RAM_SCHED.bin", 0x80004000},
 #else
     /*mpw2*/
-    {"/system/vendor/firmware/BCPU_ROM.bin",           0x80000000},
-    {"/system/vendor/firmware/VECTORS.bin",            0x80010000},
-    {"/system/vendor/firmware/RAM_VECTOR.bin",         0x80105c00},
-    {"/system/vendor/firmware/WCPU_ROM.bin",           0x4000},
-    {"/system/vendor/firmware/WL_ITCM.bin",            0x10000},
-    {"/system/vendor/firmware/PLAT_RAM_EXCEPTION.bin", 0x20002800},
+    {"/lib/firmware/BCPU_ROM.bin",           0x80000000},
+    {"/lib/firmware/VECTORS.bin",            0x80010000},
+    {"/lib/firmware/RAM_VECTOR.bin",         0x80105c00},
+    {"/lib/firmware/WCPU_ROM.bin",           0x4000},
+    {"/lib/firmware/WL_ITCM.bin",            0x10000},
+    {"/lib/firmware/PLAT_RAM_EXCEPTION.bin", 0x20002800},
 #endif
 };
 #endif

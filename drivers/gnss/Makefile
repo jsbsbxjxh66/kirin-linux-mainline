@@ -21,4 +21,4 @@ gnss-ubx-y := ubx.o
 obj-$(CONFIG_GNSS_USB)			+= gnss-usb.o
 gnss-usb-y := usb.o
 
-obj-$(CONFIG_HWGPS)		+= hisilicon/
+obj-$(CONFIG_HI110X_GPS)		+= hisilicon/

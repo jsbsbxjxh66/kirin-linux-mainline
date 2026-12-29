@@ -1,7 +1,7 @@
 #include <linux/module.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
-#include <huawei_platform/connectivity/huawei_gps.h>
+#include <huawei_platform/connectivity/hi110x_gps.h>
 
 GPS_SET_REF_CLK_FUNC g_pfn_set_gps_ref_clk_enable;
 
@@ -21,3 +21,7 @@ int set_gps_ref_clk_enable(bool enable, gps_modem_id_enum modem_id,
 
 	return -1;
 }
+EXPORT_SYMBOL(set_gps_ref_clk_enable);
+
+MODULE_DESCRIPTION("Hi110x GPS reference clock wrapper");
+MODULE_LICENSE("GPL");

@@ -473,8 +473,8 @@ config BT_INTEL_PCIE
 	  Say Y here to compiler support for Intel Bluetooth PCIe device into
 	  the kernel or say M to compile it as module (btintel_pcie)
 
-config BT_HI1102
-	tristate "Bluetooth support for HiSilicon Hi1102 (UART)"
+config BT_HI110X
+	tristate "Bluetooth support for HiSilicon Hi110x (UART)"
 	depends on BT && TTY
 	select BT_HCIUART_H4
 	help
@@ -489,5 +489,5 @@ config BT_HI1102
 	  at /dev/gnss.
 
 	  Say Y here to compile support for the Hi1102 Bluetooth UART transport into
-	  the kernel, or M to compile it as a module (hci_hi1102).
+	  the kernel, or M to compile it as a module (hci_hi110x).
 endmenu

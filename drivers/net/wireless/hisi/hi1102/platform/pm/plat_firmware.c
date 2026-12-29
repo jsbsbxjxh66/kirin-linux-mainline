@@ -20,10 +20,10 @@
 /*****************************************************************************
   2 ∫Í∂®“Â
 *****************************************************************************/
-#define BFGX_AND_WIFI_CFG_PATH        "/vendor/firmware/bfgx_and_wifi_cfg"
-#define WIFI_CFG_PATH                 "/vendor/firmware/wifi_cfg"
-#define BFGX_CFG_PATH                 "/vendor/firmware/bfgx_cfg"
-#define RAM_CHECK_CFG_PATH            "/vendor/firmware/ram_reg_test_cfg"
+#define BFGX_AND_WIFI_CFG_PATH        "/lib/firmware/bfgx_and_wifi_cfg"
+#define WIFI_CFG_PATH                 "/lib/firmware/wifi_cfg"
+#define BFGX_CFG_PATH                 "/lib/firmware/bfgx_cfg"
+#define RAM_CHECK_CFG_PATH            "/lib/firmware/ram_reg_test_cfg"
 
 #define BFGX_AND_WIFI_CFG_BUILDIN_PATH        "/bfgx_and_wifi_cfg"
 #define WIFI_CFG_BUILDIN_PATH                 "/wifi_cfg"

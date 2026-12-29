@@ -474,14 +474,18 @@
 				>;
 			};
 
-			/* UART4 (BT) config */
+			/* UART4 (BT) config: gpio043-046 = vendor cfg offsets 0x78-0x84 */
 			uart4_cfg_func: uart4-cfg-pins {
 				pinctrl-single,pins = <
-					0x074 0x00
-					0x078 0x00
-					0x07c 0x00
-					0x080 0x00
+					0x078 0x00 /* UART4_CTS_N */
+					0x07c 0x00 /* UART4_RTS_N */
+					0x080 0x00 /* UART4_RXD */
+					0x084 0x00 /* UART4_TXD */
 				>;
+				pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+				pinctrl-single,bias-pullup = <0x01 0x01 0x00 0x01>;
+				pinctrl-single,drive-strength = <0x00 0x70>;
+				pinctrl-single,slew-rate = <0x00 0x80>;
 			};
 
 			/* UART3 config */
@@ -701,22 +705,33 @@
 			reg = <0x0 0xfc182800 0x0 0x28>;
 			pinctrl-single,register-width = <0x20>;
 
-			/* SDIO WiFi config */
+			/*
+			 * SDIO WiFi config, matching vendor gpio128-133:
+			 * gpio128 (CLK): drive 0x40, pull-up disabled;
+			 * gpio129-133 (CMD/D0-D3): drive 0x20, pull-up enabled.
+			 */
 			sdio_cfg_func: sdio-cfg-pins {
 				pinctrl-single,pins = <
-					0x000 0x40 /* SDIO_CLK: drive 0x40 */
-					0x004 0x40 /* SDIO_CMD: drive 0x40 */
-					0x008 0x40 /* SDIO_D0: drive 0x40 */
-					0x00c 0x40 /* SDIO_D1: drive 0x40 */
-					0x010 0x40 /* SDIO_D2: drive 0x40 */
-					0x014 0x40 /* SDIO_D3: drive 0x40 */
+					0x004 0x00 /* SDIO_CMD */
+					0x008 0x00 /* SDIO_D0 */
+					0x00c 0x00 /* SDIO_D1 */
+					0x010 0x00 /* SDIO_D2 */
+					0x014 0x00 /* SDIO_D3 */
 				>;
+				pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+				pinctrl-single,bias-pullup = <0x01 0x01 0x00 0x01>;
+				pinctrl-single,drive-strength = <0x20 0x70>;
+				pinctrl-single,slew-rate = <0x00 0x80>;
 			};
 
 			sdio_clk_cfg_func: sdio-clk-cfg-pins {
 				pinctrl-single,pins = <
-					0x000 0x40 /* SDIO_CLK */
+					0x000 0x00 /* SDIO_CLK */
 				>;
+				pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+				pinctrl-single,bias-pullup = <0x00 0x01 0x00 0x01>;
+				pinctrl-single,drive-strength = <0x40 0x70>;
+				pinctrl-single,slew-rate = <0x00 0x80>;
 			};
 		};
 

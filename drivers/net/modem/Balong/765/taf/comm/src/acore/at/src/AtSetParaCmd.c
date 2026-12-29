@@ -104,9 +104,9 @@
 #include <linux/mtd/hisi_nve_interface.h>
 #include <linux/version.h>
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 13, 0))
-#include <huawei_platform/connectivity/huawei_gps.h>
+#include <huawei_platform/connectivity/hi110x_gps.h>
 #else
-#include <linux/huawei/gps/huawei_gps.h>
+#include <huawei_platform/connectivity/hi110x_gps.h>
 #endif /* #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 13, 0)) */
 
 #include "CssAtInterface.h"

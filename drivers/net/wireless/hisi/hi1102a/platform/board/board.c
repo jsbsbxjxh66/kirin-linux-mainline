@@ -80,8 +80,8 @@ DOWNLOAD_MODE device_download_mode_list[MODE_DOWNLOAD_BUTT] = {
 /*full version*/
 ssi_file_st g_aSsiFile[2] =
 {
-    {"/system/vendor/firmware/CPU_RAM_SCHED.bin", 0x00010000},
-    {"/system/vendor/firmware/BOOT_CALLBACK.bin", 0x0001d200},
+    {"/lib/firmware/CPU_RAM_SCHED.bin", 0x00010000},
+    {"/lib/firmware/BOOT_CALLBACK.bin", 0x0001d200},
 };
 #else
 /*gnss_only uart_cfg*/
@@ -89,16 +89,16 @@ ssi_file_st g_aSsiFile[] =
 {
 #ifdef BFGX_UART_DOWNLOAD_SUPPORT
     /*gnss only*/
-    {"/system/vendor/firmware/RAM_VECTOR.bin",    0x80100800},
-    {"/system/vendor/firmware/CPU_RAM_SCHED.bin", 0x80004000},
+    {"/lib/firmware/RAM_VECTOR.bin",    0x80100800},
+    {"/lib/firmware/CPU_RAM_SCHED.bin", 0x80004000},
 #else
     /*mpw2*/
-    {"/system/vendor/firmware/BCPU_ROM.bin",           0x80000000},
-    {"/system/vendor/firmware/VECTORS.bin",            0x80010000},
-    {"/system/vendor/firmware/RAM_VECTOR.bin",         0x80105c00},
-    {"/system/vendor/firmware/WCPU_ROM.bin",           0x4000},
-    {"/system/vendor/firmware/WL_ITCM.bin",            0x10000},
-    {"/system/vendor/firmware/PLAT_RAM_EXCEPTION.bin", 0x20002800},
+    {"/lib/firmware/BCPU_ROM.bin",           0x80000000},
+    {"/lib/firmware/VECTORS.bin",            0x80010000},
+    {"/lib/firmware/RAM_VECTOR.bin",         0x80105c00},
+    {"/lib/firmware/WCPU_ROM.bin",           0x4000},
+    {"/lib/firmware/WL_ITCM.bin",            0x10000},
+    {"/lib/firmware/PLAT_RAM_EXCEPTION.bin", 0x20002800},
 #endif
 };
 #endif
@@ -323,18 +323,25 @@ int32 set_board_pmu_clk32k(struct platform_device *pdev)
     clk_name = g_board_info.clk_32k_name;
     if (BOARD_VERSION_HI1102 == get_hi110x_subchip_type())
     {
-        clk = devm_clk_get(dev, "clk_pmu32kb");
+        clk = devm_clk_get_optional(dev, "clk_pmu32kb");
     }
     else
     {
-        clk = devm_clk_get(dev, clk_name);
+        clk = devm_clk_get_optional(dev, clk_name);
     }
 
-    if (IS_ERR_OR_NULL(clk))
+    if (IS_ERR(clk))
     {
         PS_PRINT_ERR("Get 32k clk %s failed!!!\n", clk_name);
         CHR_EXCEPTION_REPORT(CHR_PLATFORM_EXCEPTION_EVENTID, CHR_SYSTEM_WIFI, CHR_LAYER_DEV, CHR_WIFI_DEV_EVENT_CHIP, CHR_WIFI_DEV_ERROR_32K_CLK);
         return BOARD_FAIL;
+    }
+    if (!clk)
+    {
+        /* PMIC SPMI is disabled on the minimal bring-up DT; assume the
+         * bootloader left the 32k gate enabled and continue. */
+        PS_PRINT_WARNING("32k clk %s not found, continuing without enable\n", clk_name);
+        return BOARD_SUCC;
     }
     g_board_info.clk_32k = clk;
 
@@ -1797,7 +1804,7 @@ int32 do_ssi_file_test(ssi_file_st *file_st, ssi_trans_test_st* pst_ssi_test)
         rdlen = kernel_read(fp, (uint8 *)&data_buf, 2, &fp->f_pos);
         if (rdlen > 0)
         {
-            fp->f_pos += rdlen;
+            /* kernel_read() already advances fp->f_pos. */
         }
         else if (0 == rdlen)
         {

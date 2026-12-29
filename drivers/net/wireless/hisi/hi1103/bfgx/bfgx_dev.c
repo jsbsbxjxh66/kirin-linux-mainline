@@ -3324,7 +3324,7 @@ int32 patch_download_patch_test(int32 type)
     OS_KERNEL_FILE_STRU *fp = {0};
     int8 send_cmd_para[100]={0};
     int8 send_cmd_addr[100]="0x00020000";
-    int8 filename[100] = "/system/vendor/firmware/test_uart_cfg";
+    int8 filename[100] = "/lib/firmware/test_uart_cfg";
     int8 write_data[DATA_SRC_LEN];
     int32 write_total_len=(g_st_uart_download_test.file_len)/DATA_SRC_LEN;
     int32 write_count = 0;

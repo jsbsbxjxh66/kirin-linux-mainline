@@ -1,5 +1,5 @@
 #
-# Makefile for the huawei gps.
+# Makefile for the Hi110x GPS wrapper.
 #
-obj-$(CONFIG_HWGPS) += huawei_gps.o
+obj-$(CONFIG_HI110X_GPS) += hi110x_gps.o
 

@@ -12,44 +12,34 @@ menuconfig HISI_CONNECTIVITY
 	  Support for the Hisilicon Hi1102/Hi1102A/Hi1103 wireless
 	  connectivity combo chips.  This provides the SDIO/PCIe WLAN
 	  driver and the shared BFGX transport used by the companion
-	  Bluetooth HCI driver (CONFIG_BT_HI1102).
+	  Bluetooth HCI driver (CONFIG_BT_HI110X).
 
 	  The three chip variants expose the same symbol names and can
 	  therefore only be built one at a time.
 
 if HISI_CONNECTIVITY
 
-choice
-	prompt "Connectivity chip variant"
-	default HISI_CONNECTIVITY_HI1102
-	help
-	  Select the connectivity chip mounted on the board.  Note the chip
-	  and the driver stack are independent: the Hi1102 chip (and Hi1102A)
-	  are driven by the "1102a" driver stack (drivers/net/wireless/hisi/
-	  hi1102a/), which is the only stack ported to this kernel.  The
-	  runtime chip identity is taken from DT (hi110x,subchip_type), not
-	  from this choice.
-
 config HISI_CONNECTIVITY_HI1102
-	bool "Hi1102"
+	tristate "Hi1102"
 	help
 	  Kirin 970 generation Hi1102 combo chip (WLAN + BT/FM/GNSS).  Builds
 	  the ported 1102a driver stack, which loads Hi1102 firmware from
-	  /vendor/firmware at runtime.
+	  /lib/firmware at runtime.
 
 config HISI_CONNECTIVITY_HI1102A
-	bool "Hi1102A"
+	tristate "Hi1102A"
+	depends on !HISI_CONNECTIVITY_HI1102
 	help
 	  Same driver stack as Hi1102 (the 1102a stack); kept as an explicit
 	  alias for boards whose OTP identifies the chip as Hi1102A.
 
 config HISI_CONNECTIVITY_HI1103
-	bool "Hi1103"
+	tristate "Hi1103"
+	depends on !HISI_CONNECTIVITY_HI1102 && !HISI_CONNECTIVITY_HI1102A
 	help
-	  Kirin 980 generation chip.  The hi1103/ tree is NOT ported to this
+	  Kirin 980 generation chip. The hi1103/ tree is NOT ported to this
 	  kernel yet; selecting it will fail to build.
 
-endchoice
 
 config HISI_CONNECTIVITY_HI1102_LEGACY
 	bool "Hi1102 legacy stack (unported)"

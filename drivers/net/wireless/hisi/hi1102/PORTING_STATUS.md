@@ -14,6 +14,6 @@ It is reachable in the build only via
 with the ported stack) — enable it solely to work on porting.
 
 The board's Hi1102 chip is driven by the ported stack in `../hi1102a/`,
-which loads the same retail firmware (`/vendor/firmware/*`,
+which loads the same retail firmware (`/lib/firmware/*`,
 `Hi1102 V100R001C03B07SP02`) at runtime; see `../Kconfig` and the board
 DTS node `hi110x` (`hi110x,subchip_type = "hi1102"`).

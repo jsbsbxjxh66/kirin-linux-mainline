@@ -10,10 +10,10 @@
  * headers self-stub when CONFIG_HWCONNECTIVITY is off. */
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(4,1,0))
 #include <linux/huawei/hw_connectivity.h>
-#include <linux/huawei/gps/huawei_gps.h>
+#include <huawei_platform/connectivity/hi110x_gps.h>
 #else
 #include <huawei_platform/connectivity/hw_connectivity.h>
-#include <huawei_platform/connectivity/huawei_gps.h>
+#include <huawei_platform/connectivity/hi110x_gps.h>
 #endif
 
 #endif

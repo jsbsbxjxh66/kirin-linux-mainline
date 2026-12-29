@@ -58,9 +58,9 @@ extern "C" {
 #define UART_CFG_FILE               "./config/uart_cfg"
 #define SDIO_CFG_FILE               "./config/sdio_cfg"
 #else
-#define UART_CFG_FILE               "/system/vendor/firmware/uart_cfg"
-#define SDIO_CFG_FILE               "/system/vendor/firmware/sdio_cfg"
-#define SDIO_RECOVER_CFG_FILE       "/system/vendor/firmware/sdio_recover_cfg"
+#define UART_CFG_FILE               "/lib/firmware/uart_cfg"
+#define SDIO_CFG_FILE               "/lib/firmware/sdio_cfg"
+#define SDIO_RECOVER_CFG_FILE       "/lib/firmware/sdio_recover_cfg"
 #define SDIO_RECOVER_FLAG_FILE      "/data/hwlogdir/recoverflag"
 #endif
 

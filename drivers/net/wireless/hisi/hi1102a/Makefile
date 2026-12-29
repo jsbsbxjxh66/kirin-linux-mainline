@@ -1,3 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0
-obj-y += platform/
-obj-y += wifi/
+obj-$(CONFIG_HISI_CONNECTIVITY_HI1102) += platform/
+obj-$(CONFIG_HISI_CONNECTIVITY_HI1102) += wifi/
+obj-$(CONFIG_HISI_CONNECTIVITY_HI1102A) += platform/
+obj-$(CONFIG_HISI_CONNECTIVITY_HI1102A) += wifi/

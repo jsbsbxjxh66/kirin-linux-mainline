@@ -20,13 +20,13 @@ extern "C" {
 *****************************************************************************/
 #define BOARD_VERSION_NAME_HI1102A           "hi1102a"
 
-#define BFGX_AND_WIFI_CFG_HI1102A_PILOT_PATH       "/vendor/firmware/hi1102a/pilot/bfgx_and_wifi_cfg"
-#define WIFI_CFG_HI1102A_PILOT_PATH                "/vendor/firmware/hi1102a/pilot/wifi_cfg"
-#define BFGX_CFG_HI1102A_PILOT_PATH                "/vendor/firmware/hi1102a/pilot/bfgx_cfg"
-#define RAM_CHECK_CFG_HI1102A_PILOT_PATH           "/vendor/firmware/hi1102a/pilot/reg_mem_test_cfg"
-#define RAM_BCPU_CHECK_CFG_HI1102A_PILOT_PATH      "/vendor/firmware/hi1102a/pilot/reg_bcpu_mem_test_cfg"
-#define BFGX_AND_HITALK_CFG_HI1102A_HITALK_PATH    "/vendor/firmware/hi1102a/hitalk/bfgx_and_hitalk_cfg"
-#define HITALK_CFG_HI1102A_HITALK_PATH             "/vendor/firmware/hi1102a/hitalk/hitalk_cfg"
+#define BFGX_AND_WIFI_CFG_HI1102A_PILOT_PATH       "/lib/firmware/hi1102a/pilot/bfgx_and_wifi_cfg"
+#define WIFI_CFG_HI1102A_PILOT_PATH                "/lib/firmware/hi1102a/pilot/wifi_cfg"
+#define BFGX_CFG_HI1102A_PILOT_PATH                "/lib/firmware/hi1102a/pilot/bfgx_cfg"
+#define RAM_CHECK_CFG_HI1102A_PILOT_PATH           "/lib/firmware/hi1102a/pilot/reg_mem_test_cfg"
+#define RAM_BCPU_CHECK_CFG_HI1102A_PILOT_PATH      "/lib/firmware/hi1102a/pilot/reg_bcpu_mem_test_cfg"
+#define BFGX_AND_HITALK_CFG_HI1102A_HITALK_PATH    "/lib/firmware/hi1102a/hitalk/bfgx_and_hitalk_cfg"
+#define HITALK_CFG_HI1102A_HITALK_PATH             "/lib/firmware/hi1102a/hitalk/hitalk_cfg"
 /*****************************************************************************
   3 Ã¶¾Ù¶¨Òå
 *****************************************************************************/

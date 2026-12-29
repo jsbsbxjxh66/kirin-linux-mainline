@@ -1653,7 +1653,7 @@ int32 exec_file_type_cmd(uint8 *Key, uint8 *Value)
         if (rdlen > 0)
         {
             PS_PRINT_DBG("len of kernel_read is [%d], i=%d\n", rdlen, i);
-            fp->f_pos += rdlen;
+            /* kernel_read() already advances *pos (fp->f_pos). */
         }
         else
         {

@@ -2036,7 +2036,7 @@ void wifi_boot_download_test(uint32  ul_test_len)
     int32 write_total_circle=ul_test_len/WIFI_BOOT_TEST_DATA_BUFF_LEN;
     int32 write_data_extra_len = ul_test_len%WIFI_BOOT_TEST_DATA_BUFF_LEN;
     int32 write_count = 0;
-    int8 filename[100] = "/system/vendor/firmware/test_wifi_boot";
+    int8 filename[100] = "/lib/firmware/test_wifi_boot";
     //init
     for (write_count=0;write_count < WIFI_BOOT_TEST_DATA_BUFF_LEN;write_count++)
     {

@@ -113,21 +113,21 @@
 #define HI1103_ASIC_MPW2               (0)
 #define HI1103_ASIC_PILOT              (1)
 
-#define BFGX_AND_WIFI_CFG_PATH                    "/vendor/firmware/bfgx_and_wifi_cfg"
-#define WIFI_CFG_PATH                             "/vendor/firmware/wifi_cfg"
-#define BFGX_CFG_PATH                             "/vendor/firmware/bfgx_cfg"
-#define RAM_CHECK_CFG_PATH                        "/vendor/firmware/ram_reg_test_cfg"
+#define BFGX_AND_WIFI_CFG_PATH                    "/lib/firmware/bfgx_and_wifi_cfg"
+#define WIFI_CFG_PATH                             "/lib/firmware/wifi_cfg"
+#define BFGX_CFG_PATH                             "/lib/firmware/bfgx_cfg"
+#define RAM_CHECK_CFG_PATH                        "/lib/firmware/ram_reg_test_cfg"
 
-#define BFGX_AND_WIFI_CFG_HI1103_MPW2_PATH        "/vendor/firmware/hi1103/mpw2/bfgx_and_wifi_cfg"
-#define WIFI_CFG_HI1103_MPW2_PATH                 "/vendor/firmware/hi1103/mpw2/wifi_cfg"
-#define BFGX_CFG_HI1103_MPW2_PATH                 "/vendor/firmware/hi1103/mpw2/bfgx_cfg"
-#define RAM_CHECK_CFG_HI1103_MPW2_PATH            "/vendor/firmware/hi1103/mpw2/ram_reg_test_cfg"
+#define BFGX_AND_WIFI_CFG_HI1103_MPW2_PATH        "/lib/firmware/hi1103/mpw2/bfgx_and_wifi_cfg"
+#define WIFI_CFG_HI1103_MPW2_PATH                 "/lib/firmware/hi1103/mpw2/wifi_cfg"
+#define BFGX_CFG_HI1103_MPW2_PATH                 "/lib/firmware/hi1103/mpw2/bfgx_cfg"
+#define RAM_CHECK_CFG_HI1103_MPW2_PATH            "/lib/firmware/hi1103/mpw2/ram_reg_test_cfg"
 
-#define BFGX_AND_WIFI_CFG_HI1103_PILOT_PATH       "/vendor/firmware/hi1103/pilot/bfgx_and_wifi_cfg"
-#define WIFI_CFG_HI1103_PILOT_PATH                "/vendor/firmware/hi1103/pilot/wifi_cfg"
-#define BFGX_CFG_HI1103_PILOT_PATH                "/vendor/firmware/hi1103/pilot/bfgx_cfg"
-#define RAM_CHECK_CFG_HI1103_PILOT_PATH           "/vendor/firmware/hi1103/pilot/ram_reg_test_cfg"
-#define RAM_BCPU_CHECK_CFG_HI1103_PILOT_PATH      "/vendor/firmware/hi1103/pilot/reg_bcpu_mem_test_cfg"
+#define BFGX_AND_WIFI_CFG_HI1103_PILOT_PATH       "/lib/firmware/hi1103/pilot/bfgx_and_wifi_cfg"
+#define WIFI_CFG_HI1103_PILOT_PATH                "/lib/firmware/hi1103/pilot/wifi_cfg"
+#define BFGX_CFG_HI1103_PILOT_PATH                "/lib/firmware/hi1103/pilot/bfgx_cfg"
+#define RAM_CHECK_CFG_HI1103_PILOT_PATH           "/lib/firmware/hi1103/pilot/ram_reg_test_cfg"
+#define RAM_BCPU_CHECK_CFG_HI1103_PILOT_PATH      "/lib/firmware/hi1103/pilot/reg_bcpu_mem_test_cfg"
 
 #define HI1103_MPW2_BOOTLOADER_VERSION            "Hi1103V100R001C01B060 Feb 10 2017"
 #define HI1103_PILOT_BOOTLOADER_VERSION           "Hi1103V100R001C01B083 Dec 16 2017"

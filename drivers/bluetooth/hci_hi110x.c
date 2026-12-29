@@ -37,13 +37,16 @@
 #include <linux/delay.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
-#include <linux/regulator/consumer.h>
+#include <linux/atomic.h>
+#include <linux/serial_core.h>
 #include <linux/miscdevice.h>
 #include <linux/poll.h>
 #include <linux/wait.h>
 #include <linux/uaccess.h>
 #include <linux/mutex.h>
 #include <linux/kfifo.h>
+
+#include <huawei_platform/connectivity/hi110x_gps.h>
 
 #include <net/bluetooth/bluetooth.h>
 #include <net/bluetooth/hci_core.h>
@@ -79,6 +82,7 @@
 #define HI1102_SYS_CFG_CLOSE_BT		1
 #define HI1102_SYS_CFG_OPEN_GNSS	2
 #define HI1102_SYS_CFG_CLOSE_GNSS	3
+#define HI1102_SYS_CFG_DISALLOW_SLP	0x0f
 #define HI1102_SYS_INF_BT_INIT		0x01
 #define HI1102_SYS_INF_GNSS_INIT	0x02
 #define HI1102_SYS_TOTAL_PACKET_LENTH	0x06
@@ -88,10 +92,20 @@
 #define HI1102_GNSS_RX_MAX_FRAME	10000
 
 #define HI1102_WAIT_OPEN_TIME_MS	3000
+#define HI1102_OPEN_RETRY_MS		500
+#define HI1102_BCPU_WAKE_WAIT_MS		1000
+/* The retail COR-AL00 Android kernel runs the drivers/connectivity/hisi
+ * BFG stack; hisi/bfgx/hw_bfg_ps.h sets DEFAULT_BAUD_RATE to 5000000 and
+ * octty programs that value through /sys/hi110x_ps/baud_rate. */
 #define HI1102_OPER_BAUDRATE		5000000
 
 /* Default UART device node (alias serial4=&uart4 -> /dev/ttyAMA4). */
 #define HI1102_DEFAULT_TTY		"ttyAMA4"
+
+/* Exported by plat_1102a (plat_pm_wlan.c): release the BCPU from reset
+ * through the Wi-Fi SDIO/HCC channel, and read its wake-up GPIO. */
+extern unsigned int hi110x_plat_wlan_open_bcpu(void);
+extern int hi110x_plat_get_bwkup_gpio(void);
 
 /* GNSS passthrough FIFO size. */
 #define HI1102_GNSS_FIFO_SIZE		(64 * 1024)
@@ -112,13 +126,13 @@ struct hi1102_dev {
 	struct sk_buff_head txq;
 	struct work_struct tx_work;
 
-	/* power */
-	struct regulator *wlan_en;
-	bool powered;
-
 	/* BT open handshake */
 	struct completion bt_opened;
 	bool bt_open_pending;
+	bool bt_started;
+
+	/* GPS refclk reference (only disable if we enabled it). */
+	atomic_t gps_refclk_on;
 
 	/* Deferred bring-up: power + BT handshake + HCI register.  The BT
 	 * handshake must NOT run inside the ldisc .open() callback, because
@@ -150,6 +164,8 @@ struct hi1102_dev {
 	u8 rx_frame[HI1102_PUBLIC_BUF_MAX];
 	u16 rx_len;			/* bytes accumulated into rx_frame */
 	u16 rx_expect;			/* total frame length once head is parsed */
+	unsigned long rx_bytes;
+	unsigned int rx_frames;
 
 	bool ldisc_registered;
 	struct mutex io_lock;		/* serialises open/close/power + fifo */
@@ -172,83 +188,76 @@ static const struct h4_recv_pkt hi1102_recv_pkts[] = {
 static struct hi1102_dev *hi1102_singleton;
 
 /* ------------------------------------------------------------------------- */
-/* GPS 32 kHz reference clock.                                               */
+/* GPS reference clock.                                                      */
 /*                                                                           */
-/* The clock itself is owned by the vendor refclk driver                    */
-/* (drivers/hisi/connectivity/hi11xx/.../platform/pm/gps_refclk_src_3.c).     */
-/* That tree is mirrored from the Android kernel but is gated by              */
-/* CONNECTIVITY_HI110X default n, so it is not built yet.  Provide a weak     */
-/* no-op definition so this UART shim links on its own; once the             */
-/* connectivity tree is ported its strong definition takes over at link      */
-/* time without any change here.                                            */
+/* gps_refclk_src_3.c (in the connectivity platform module) registers its    */
+/* clock control hook with hi110x_gps; use the exported wrapper so the       */
+/* refclk is enabled when the GNSS stream is opened.                         */
 /* ------------------------------------------------------------------------- */
-enum hi1102_gps_modem_id { HI1102_GPS_MODEM_0 = 0 };
-enum hi1102_gps_rat_mode { HI1102_GPS_RAT_MODE_0 = 0 };
-
-int set_gps_ref_clk_enable_hi110x(bool enable,
-				 enum hi1102_gps_modem_id modem_id,
-				 enum hi1102_gps_rat_mode rat_mode);
-
-int __weak set_gps_ref_clk_enable_hi110x(bool enable,
-					 enum hi1102_gps_modem_id modem_id,
-					 enum hi1102_gps_rat_mode rat_mode)
-{
-	(void)enable;
-	(void)modem_id;
-	(void)rat_mode;
-
-	return 0;
-}
-
 static void hi1102_gps_refclk_set(bool enable)
 {
-	set_gps_ref_clk_enable_hi110x(enable, HI1102_GPS_MODEM_0,
-				      HI1102_GPS_RAT_MODE_0);
+	set_gps_ref_clk_enable(enable, gps_modem_id_0, gps_rat_mode_gsm);
+}
+
+/* Pair enable/disable so the shared GPS refclk never gets an extra
+ * clk_disable()/clk_unprepare() when GNSS was never opened. */
+static void hi1102_gps_refclk_get(struct hi1102_dev *h)
+{
+	if (atomic_cmpxchg(&h->gps_refclk_on, 0, 1) == 0)
+		hi1102_gps_refclk_set(true);
+}
+
+static void hi1102_gps_refclk_put(struct hi1102_dev *h)
+{
+	if (atomic_cmpxchg(&h->gps_refclk_on, 1, 0) == 1)
+		hi1102_gps_refclk_set(false);
 }
 
 /* ------------------------------------------------------------------------- */
-/* Power (shared wlan_en regulator).                                         */
+/* BCPU start.                                                               */
+/*                                                                           */
+/* The chip power rail and WCPU are owned by plat_1102a/wifi_1102a.  When   */
+/* Wi-Fi is already up the BCPU (BT/GPS CPU) stays in reset until the host   */
+/* asks the WCPU to release it with H2D_MSG_RESET_BCPU over SDIO/HCC.  The   */
+/* vendor hi1102_bfgx_dev_power_on() does the same before sending            */
+/* SYS_CFG_OPEN_BT over UART.                                                */
 /* ------------------------------------------------------------------------- */
-static int hi1102_power_on(struct hi1102_dev *h)
+static int hi1102_start_bcpu(struct hi1102_dev *h)
 {
-	int ret;
+	unsigned int ret;
 
-	if (h->powered)
-		return 0;
-
-	/* The vendor toggles the line low -> 10ms -> high -> 30ms.  With a fixed
-	 * regulator "enable-active-high" this is achieved by a disable/enable
-	 * cycle bracketed by delays.
-	 */
-	if (h->wlan_en) {
-		ret = regulator_disable(h->wlan_en);
-		if (ret)
-			dev_warn(h->dev, "wlan_en disable: %d\n", ret);
-		msleep(10);
-
-		ret = regulator_enable(h->wlan_en);
-		if (ret) {
-			dev_err(h->dev, "wlan_en enable failed: %d\n", ret);
-			return ret;
-		}
-		msleep(30);
+	ret = hi110x_plat_wlan_open_bcpu();
+	if (ret) {
+		dev_err(h->dev, "failed to release BCPU (%u)\n", ret);
+		return -EIO;
 	}
 
-	h->powered = true;
 	return 0;
 }
 
-static void hi1102_power_off(struct hi1102_dev *h)
+/* The BCPU asserts its wake-up line once its firmware is up.  Vendor
+ * bfgx_dev_power_on() waits up to 1 s for that event before letting
+ * host_send_disallow_msg() and bfgx_open_cmd_send() talk to it. */
+static int hi1102_wait_bcpu_awake(struct hi1102_dev *h)
 {
-	if (!h->powered)
-		return;
+	int i;
 
-	hi1102_gps_refclk_set(false);
+	for (i = 0; i < HI1102_BCPU_WAKE_WAIT_MS / 10; i++) {
+		if (hi110x_plat_get_bwkup_gpio())
+			break;
+		msleep(10);
+	}
 
-	if (h->wlan_en)
-		regulator_disable(h->wlan_en);
+	if (i == HI1102_BCPU_WAKE_WAIT_MS / 10) {
+		dev_warn(h->dev, "BCPU wake GPIO not asserted after %d ms\n",
+			 HI1102_BCPU_WAKE_WAIT_MS);
+		return -ETIMEDOUT;
+	}
 
-	h->powered = false;
+	dev_info(h->dev, "BCPU awake (bwkup=%d after %d ms)\n",
+		 hi110x_plat_get_bwkup_gpio(), i * 10);
+	msleep(20);
+	return 0;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -259,20 +268,27 @@ static void hi1102_power_off(struct hi1102_dev *h)
 static int hi1102_tty_write(struct hi1102_dev *h, const u8 *buf, size_t len)
 {
 	struct tty_struct *tty = h->tty;
+	int ret;
 
 	if (!tty || !tty->ops || !tty->ops->write)
 		return -ENODEV;
 
 	set_bit(TTY_DO_WRITE_WAKEUP, &tty->flags);
-	return tty->ops->write(tty, buf, len);
+	ret = tty->ops->write(tty, buf, len);
+	if (ret < 0)
+		return ret;
+	if (ret != len)
+		return -EIO;
+	return 0;
 }
 
-/* Wrap payload in a 0x7e frame and send it.  Caller must hold io_lock. */
+/* Wrap payload in a 0x7e frame and send it in one tty write, like the
+ * vendor ps_write_tty()/tty->ops->write() path.  Caller holds io_lock. */
 static int __hi1102_send_frame(struct hi1102_dev *h, u8 type,
 			       const u8 *payload, u16 payload_len)
 {
-	u8 head[HI1102_PACKET_HEAD_LEN];
-	u8 end = HI1102_FRAME_END;
+	u8 stack_frame[64];
+	u8 *frame = stack_frame;
 	u16 total;
 	int ret;
 
@@ -280,22 +296,24 @@ static int __hi1102_send_frame(struct hi1102_dev *h, u8 type,
 	if (total > HI1102_PUBLIC_BUF_MAX)
 		return -EINVAL;
 
-	head[0] = HI1102_FRAME_START;
-	head[1] = type;
-	head[2] = total & 0xff;
-	head[3] = (total >> 8) & 0xff;
-
-	ret = hi1102_tty_write(h, head, sizeof(head));
-	if (ret < 0)
-		goto out;
-	if (payload_len) {
-		ret = hi1102_tty_write(h, payload, payload_len);
-		if (ret < 0)
-			goto out;
+	if (total > sizeof(stack_frame)) {
+		frame = kmalloc(total, GFP_KERNEL);
+		if (!frame)
+			return -ENOMEM;
 	}
-	ret = hi1102_tty_write(h, &end, 1);
-out:
-	return ret < 0 ? ret : 0;
+
+	frame[0] = HI1102_FRAME_START;
+	frame[1] = type;
+	frame[2] = total & 0xff;
+	frame[3] = (total >> 8) & 0xff;
+	if (payload_len)
+		memcpy(frame + HI1102_PACKET_HEAD_LEN, payload, payload_len);
+	frame[total - 1] = HI1102_FRAME_END;
+
+	ret = hi1102_tty_write(h, frame, total);
+	if (frame != stack_frame)
+		kfree(frame);
+	return ret;
 }
 
 static int hi1102_send_frame(struct hi1102_dev *h, u8 type,
@@ -436,6 +454,7 @@ static void hi1102_parse_frame(struct hi1102_dev *h, const u8 *frame,
 	u16 payload_len;
 	const u8 *payload;
 
+	h->rx_frames++;
 	type = frame[1];
 	payload = frame + HI1102_PACKET_HEAD_LEN;
 	payload_len = total_len - HI1102_PACKET_HEAD_LEN
@@ -464,6 +483,8 @@ static void hi1102_receive_buf(struct hi1102_dev *h, const u8 *cp, size_t count)
 {
 	const u8 *p = cp;
 	size_t left = count;
+
+	h->rx_bytes += count;
 
 	/* The accumulator lives in the device struct (not function statics) so
 	 * the parser is safe if receive_buf2 is ever reentered on another CPU.
@@ -657,7 +678,11 @@ static int hi1102_ldisc_open(struct tty_struct *tty)
 	if (!tty->ops->write)
 		return -EOPNOTSUPP;
 
-	/* Defer the power-on + handshake to process context.  tty_set_ldisc()
+	/* Core resets receive_room to 0 before opening a new discipline; a
+	 * line discipline must advertise how much RX it can take. */
+	tty->receive_room = HI1102_PUBLIC_BUF_MAX;
+
+	/* Defer the BCPU release + handshake to process context.  tty_set_ldisc()
 	 * holds tty->ldisc_sem for write while calling us, and the RX path
 	 * acquires that sem via ldsem_down_read_trylock(); a blocking wait for
 	 * the SYS_INF reply here could never complete.  Returning immediately
@@ -671,51 +696,84 @@ static void hi1102_bringup_work(struct work_struct *work)
 {
 	struct hi1102_dev *h = container_of(work, struct hi1102_dev,
 					    bringup_work);
+	unsigned long deadline;
 	int ret;
 	long t;
 
 	if (!h->tty)
 		return;
 
+	/* Wi-Fi firmware owns the chip power rail and WCPU; release the
+	 * BCPU from reset before talking to it over UART. */
+	ret = hi1102_start_bcpu(h);
+	if (ret)
+		return;
+
+	/* Wait for the BCPU boot/wake-up indication, then tell it that the
+	 * host is awake before any OPEN_BT command.  Vendor does exactly
+	 * this: bfg_wake_host_isr() queues host_send_disallow_msg(), which
+	 * sends SYS_CFG_DISALLOW_SLP.  Without it the BCPU remains in its
+	 * boot/sleep handshake and ignores the UART open request. */
+	hi1102_wait_bcpu_awake(h);
+
 	mutex_lock(&h->io_lock);
-
-	/* Power the chip up before the handshake. */
-	ret = hi1102_power_on(h);
-	if (ret) {
-		mutex_unlock(&h->io_lock);
-		return;
-	}
-
-	/* BT open handshake: send SYS_CFG_OPEN_BT, await SYS_INF_BT_INIT. */
-	reinit_completion(&h->bt_opened);
-	h->bt_open_pending = true;
-	ret = __hi1102_send_sys(h, HI1102_SYS_CFG_OPEN_BT);
-	if (ret) {
-		h->bt_open_pending = false;
-		hi1102_power_off(h);
-		mutex_unlock(&h->io_lock);
-		dev_err(h->dev, "BT open send failed (%d)\n", ret);
-		return;
-	}
+	ret = __hi1102_send_sys(h, HI1102_SYS_CFG_DISALLOW_SLP);
 	mutex_unlock(&h->io_lock);
-
-	t = wait_for_completion_timeout(&h->bt_opened,
-					msecs_to_jiffies(HI1102_WAIT_OPEN_TIME_MS));
-	if (t == 0) {
-		dev_err(h->dev, "BT open handshake timed out\n");
-		h->bt_open_pending = false;
-		mutex_lock(&h->io_lock);
-		hi1102_power_off(h);
-		mutex_unlock(&h->io_lock);
+	if (ret) {
+		dev_err(h->dev, "DISALLOW_SLP send failed (%d)\n", ret);
 		return;
 	}
+	msleep(20);
+
+	/* BT open handshake: send SYS_CFG_OPEN_BT, await SYS_INF_BT_INIT.
+	 * Retransmit while the BCPU is still finishing boot-up. */
+	deadline = jiffies + msecs_to_jiffies(HI1102_WAIT_OPEN_TIME_MS);
+	for (;;) {
+		mutex_lock(&h->io_lock);
+		reinit_completion(&h->bt_opened);
+		h->bt_open_pending = true;
+		ret = __hi1102_send_sys(h, HI1102_SYS_CFG_OPEN_BT);
+		mutex_unlock(&h->io_lock);
+		if (ret) {
+			h->bt_open_pending = false;
+			dev_err(h->dev, "BT open send failed (%d)\n", ret);
+			return;
+		}
+
+		t = wait_for_completion_timeout(&h->bt_opened,
+					msecs_to_jiffies(HI1102_OPEN_RETRY_MS));
+		if (t)
+			break;
+		if (time_after_eq(jiffies, deadline)) {
+			struct uart_state *state = h->tty->driver_data;
+			struct uart_port *uport = state ? state->uart_port : NULL;
+			unsigned int cts = 0;
+
+			h->bt_open_pending = false;
+			if (uport && uport->ops && uport->ops->get_mctrl)
+				cts = !!(uport->ops->get_mctrl(uport) &
+					 TIOCM_CTS);
+			dev_err(h->dev,
+				"BT open handshake timed out (rx %lu bytes, %u frames, baud=%u uartclk=%u CTS=%u tx=%u rx=%u txbuf=%u bwkup=%d)\n",
+				h->rx_bytes, h->rx_frames,
+				h->tty->termios.c_ospeed,
+				uport ? uport->uartclk : 0, cts,
+				uport ? uport->icount.tx : 0,
+				uport ? uport->icount.rx : 0,
+				tty_chars_in_buffer(h->tty),
+				hi110x_plat_get_bwkup_gpio());
+			return;
+		}
+	}
+	h->bt_open_pending = false;
+	h->bt_started = true;
 
 	/* Register the HCI device now that BT is up. */
 	ret = hi1102_hci_register(h);
 	if (ret) {
 		mutex_lock(&h->io_lock);
 		__hi1102_send_sys(h, HI1102_SYS_CFG_CLOSE_BT);
-		hi1102_power_off(h);
+		h->bt_started = false;
 		mutex_unlock(&h->io_lock);
 	}
 }
@@ -737,8 +795,10 @@ static void hi1102_ldisc_close(struct tty_struct *tty)
 		h->bt_open_pending = false;
 		complete(&h->bt_opened);
 	}
-	__hi1102_send_sys(h, HI1102_SYS_CFG_CLOSE_BT);
-	hi1102_power_off(h);
+	if (h->bt_started) {
+		__hi1102_send_sys(h, HI1102_SYS_CFG_CLOSE_BT);
+		h->bt_started = false;
+	}
 	mutex_unlock(&h->io_lock);
 }
 
@@ -812,8 +872,23 @@ static int hi1102_open_tty(struct hi1102_dev *h, const char *name)
 
 	tty_termios_encode_baud_rate(&tmp_termios, HI1102_OPER_BAUDRATE,
 				     HI1102_OPER_BAUDRATE);
-	tmp_termios.c_cflag |= CRTSCTS;
+	tmp_termios.c_iflag = 0;
+	tmp_termios.c_oflag = 0;
+	tmp_termios.c_lflag = 0;
+	tmp_termios.c_cflag &= ~(CSIZE | PARENB | CSTOPB | CRTSCTS | HUPCL);
+	tmp_termios.c_cflag |= CS8 | CREAD | CLOCAL | CRTSCTS;
 	tty_set_termios(tty, &tmp_termios);
+	{
+		struct uart_state *state = tty->driver_data;
+		struct uart_port *uport = state ? state->uart_port : NULL;
+		unsigned int cts = 0;
+
+		if (uport && uport->ops && uport->ops->get_mctrl)
+			cts = !!(uport->ops->get_mctrl(uport) & TIOCM_CTS);
+		dev_info(h->dev, "tty %s: baud=%u uartclk=%u CTS=%u\n",
+			 name, tty->termios.c_ospeed,
+			 uport ? uport->uartclk : 0, cts);
+	}
 
 	tty_unlock(tty);
 
@@ -873,7 +948,7 @@ static int hi1102_gnss_open(struct inode *inode, struct file *file)
 	mutex_unlock(&h->gnss_read_lock);
 
 	/* Assert the 32 kHz reference clock before the handshake. */
-	hi1102_gps_refclk_set(true);
+	hi1102_gps_refclk_get(h);
 
 	/* GNSS open handshake. */
 	reinit_completion(&h->gnss_opened);
@@ -881,7 +956,7 @@ static int hi1102_gnss_open(struct inode *inode, struct file *file)
 	ret = hi1102_send_sys(h, HI1102_SYS_CFG_OPEN_GNSS);
 	if (ret) {
 		h->gnss_open_pending = false;
-		hi1102_gps_refclk_set(false);
+		hi1102_gps_refclk_put(h);
 		return ret;
 	}
 
@@ -890,7 +965,7 @@ static int hi1102_gnss_open(struct inode *inode, struct file *file)
 	if (t == 0) {
 		dev_err(h->dev, "GNSS open handshake timed out\n");
 		h->gnss_open_pending = false;
-		hi1102_gps_refclk_set(false);
+		hi1102_gps_refclk_put(h);
 		return -ETIMEDOUT;
 	}
 
@@ -915,7 +990,7 @@ static int hi1102_gnss_release(struct inode *inode, struct file *file)
 	wake_up_interruptible(&h->gnss_read_queue);
 
 	hi1102_send_sys(h, HI1102_SYS_CFG_CLOSE_GNSS);
-	hi1102_gps_refclk_set(false);
+	hi1102_gps_refclk_put(h);
 
 	return 0;
 }
@@ -1040,7 +1115,7 @@ static int hi1102_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	h->dev = &pdev->dev;
-	h->powered = false;
+	atomic_set(&h->gps_refclk_on, 0);
 
 	mutex_init(&h->io_lock);
 	spin_lock_init(&h->gnss_fifo_lock);
@@ -1057,14 +1132,6 @@ static int hi1102_probe(struct platform_device *pdev)
 	if (!h->gnss_rx_buf)
 		return -ENOMEM;
 	INIT_KFIFO(h->gnss_fifo);
-
-	/* Shared power supply (refcounted with WiFi through the regulator). */
-	h->wlan_en = devm_regulator_get(&pdev->dev, "wlan-en");
-	if (IS_ERR(h->wlan_en)) {
-		ret = PTR_ERR(h->wlan_en);
-		dev_err(&pdev->dev, "failed to get wlan-en supply: %d\n", ret);
-		return ret;
-	}
 
 	platform_set_drvdata(pdev, h);
 	hi1102_singleton = h;
@@ -1139,6 +1206,8 @@ static void hi1102_remove(struct platform_device *pdev)
 	kfree_skb(h->rx_skb);
 	h->rx_skb = NULL;
 
+	hi1102_gps_refclk_put(h);
+
 	hi1102_singleton = NULL;
 }
 
@@ -1152,7 +1221,7 @@ static struct platform_driver hi1102_driver = {
 	.probe	= hi1102_probe,
 	.remove	= hi1102_remove,
 	.driver	= {
-		.name	= "hci_hi1102",
+		.name	= "hci_hi110x",
 		.of_match_table = hi1102_of_match,
 	},
 };
@@ -1167,8 +1236,13 @@ static void __exit hi1102_exit(void)
 	platform_driver_unregister(&hi1102_driver);
 }
 
+#ifdef MODULE
 module_init(hi1102_init);
 module_exit(hi1102_exit);
+#else
+/* Built-in: probe after plat_1102a/wifi_1102a have brought Wi-Fi up. */
+late_initcall(hi1102_init);
+#endif
 
 MODULE_AUTHOR("Kirin970 mainline port");
 MODULE_DESCRIPTION("Bluetooth support for HiSilicon Hi1102 (UART)");

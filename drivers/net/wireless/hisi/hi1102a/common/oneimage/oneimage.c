@@ -95,6 +95,8 @@ bool is_hisi_chiptype(int32 chip)
 }
 
 
+EXPORT_SYMBOL_GPL(is_hisi_chiptype);
+
 bool is_my_nfc_chip(void)
 {
 #ifdef CONFIG_HWCONNECTIVITY
@@ -440,7 +442,9 @@ int read_nfc_conf_name_from_dts(char *buf, int buf_len, char *node_name, char *p
     return read_from_dts(buf, buf_len, node_name, property_name);
 }
 
+#ifndef CONFIG_HI110X_KERNEL_MODULES_BUILD_SUPPORT
 module_platform_driver(hw_connectivity_driver);
+#endif
 
 MODULE_AUTHOR("DRIVER_AUTHOR");
 MODULE_DESCRIPTION("Huawei connectivity OneTrack driver");

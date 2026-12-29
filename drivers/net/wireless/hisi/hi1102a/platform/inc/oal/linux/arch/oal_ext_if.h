@@ -27,7 +27,7 @@ extern "C" {
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 1, 0))
 #define INIT_COMPLETION(x)      reinit_completion(&x)
 #define IRQF_DISABLED           0
-/* Mainline NR_LDISCS is 31; 29 is taken by hci_hi1102, so use 30. */
+/* Mainline NR_LDISCS is 31; 29 is taken by hci_hi110x, so use 30. */
 #define N_HW_BFG                30
 #endif
 

@@ -980,10 +980,7 @@ int32 patch_read_patch(int8 *buf, int32 len, OS_KERNEL_FILE_STRU *fp)
     }
 
     rdlen = kernel_read(fp, buf, len, &fp->f_pos);
-    if (rdlen > 0)
-    {
-        fp->f_pos += rdlen;
-    }
+    /* kernel_read() already advances fp->f_pos. */
 
     return rdlen;
 }

@@ -1,5 +1,5 @@
-#ifndef _HUAWEI_GPS_H
-#define _HUAWEI_GPS_H
+#ifndef _HI110X_GPS_H
+#define _HI110X_GPS_H
 
 #include <linux/types.h>
 

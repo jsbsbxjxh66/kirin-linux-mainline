@@ -1,6 +1,6 @@
-menuconfig HWGPS
-    tristate "Huawei gps common driver"
+menuconfig HI110X_GPS
+    tristate "Hi110x GPS common driver"
     default n
     help
-      Say Y here to enable Huawei gps common driver. This allows
+      Say Y here to enable the Hi110x GPS reference clock wrapper. This allows
       ap to control this module.
