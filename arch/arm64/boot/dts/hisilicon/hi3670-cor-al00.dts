@@ -1048,30 +1048,285 @@
 	};
 
 	/*
-	 * IOM3 sensorhub IPC client.
-	 *
-	 * The motion / environment sensors (accel, gyro, mag, als, ps) are wired
-	 * to the IOM3 MCU's own I2C bus, not to the AP.  Linux reaches them over
-	 * the AO HiIPCV230 controller at 0xfff22000: the AP rings one boot
-	 * doorbell on the AP->IOM3 channel (ao-mailbox-0, phys ch 0) and then
-	 * exchanges 8-byte-header command/report packets; the IOM3->AP reports
-	 * arrive on ao-mailbox-1 (phys ch 1), whose receive interrupt is
-	 * GIC_SPI 172.
-	 *
-	 * iom3_sensorhub.c drives these mailbox registers directly (the mainline
-	 * hi3670-mailbox is registered against the LPM3 controller at
-	 * 0xe896b000), so this node carries the register window + the single RX
-	 * interrupt rather than a "mboxes" spec.  Values verified against the
-	 * board's real DTB ipc@0xfff22000 node (ao-mailbox-0:
-	 * src_bit=1/des_bit=0/index=0xc8; ao-mailbox-1:
-	 * interrupts=<0xac>/des_bit=1/index=0xc9).
+	 * Vendor IOM3 sensorhub IPC controller (second HiIPCV230 instance).
+	 * Copied from the COR-AL00 factory DTB ipc@0xFFF22000 node: the AP
+	 * rings the boot doorbell through ao-mailbox-0 (index 0xc8) and
+	 * receives status/reports on ao-mailbox-1 (index 0xc9, GIC_SPI 172).
+	 * The ported vendor inputhub stack reaches it through
+	 * hisi_rproc ids HISI_RPROC_AO_MBX0/AO_MBX1 (200/201).
 	 */
-	iomcu_sensorhub: sensorhub@fff22000 {
-		compatible = "hisilicon,iom3-sensorhub";
+	ao_ipc: ipc@fff22000 {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		compatible = "hisilicon,HiIPCV230";
 		reg = <0x0 0xfff22000 0x0 0x1000>;
+		interrupts = <GIC_SPI 173 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 173 IRQ_TYPE_LEVEL_HIGH>;
+		unlock_key = <0x1acce551>;
+		capability = <8>;
+		hardware_board_type = <0>;
+		mailboxes = <2>;
+		status = "okay";
+
+		ao-mailbox-0 {
+			compatible = "HiIPCV230,tx-mailbox-fast";
+			func = <1 1 0>;
+			src_bit = <1>;
+			des_bit = <0>;
+			index = <0xc8>;
+			used = <1>;
+			timeout = <500>;
+		};
+
+		ao-mailbox-1 {
+			compatible = "HiIPCV230,rx-mailbox-fast";
+			func = <1 0 1>;
+			interrupt-parent = <&gic>;
+			interrupts = <GIC_SPI 172 IRQ_TYPE_LEVEL_HIGH>;
+			src_bit = <0>;
+			des_bit = <1>;
+			index = <0xc9>;
+			used = <1>;
+			timeout = <500>;
+		};
+
+		ao-mailbox-2 {
+			compatible = "HiIPCV230,rx-mailbox-fast";
+			func = <1 1 0>;
+			src_bit = <1>;
+			des_bit = <2>;
+			index = <0xca>;
+			used = <0>;
+			timeout = <300>;
+		};
+
+		ao-mailbox-3 {
+			compatible = "HiIPCV230,rx-mailbox-fast";
+			func = <1 1 0>;
+			src_bit = <1>;
+			des_bit = <0>;
+			index = <0xcb>;
+			used = <0>;
+			timeout = <300>;
+		};
+
+		ao-mailbox-4 {
+			compatible = "HiIPCV230,mailbox-comm";
+			func = <1 1 0>;
+			src_bit = <1>;
+			des_bit = <0>;
+			index = <0xcc>;
+			used = <0>;
+			timeout = <300>;
+		};
+
+		ao-mailbox-5 {
+			compatible = "HiIPCV230,mailbox-comm";
+			func = <1 0 1>;
+			src_bit = <0>;
+			des_bit = <1>;
+			index = <0xcd>;
+			used = <0>;
+			timeout = <300>;
+		};
+	};
+
+	sensorhub_status {
+		compatible = "huawei,sensorhub_status";
+		status = "ok";
+	};
+
+	sensorhub_nmi {
+		compatible = "huawei,sensorhub_nmi";
+		nmi_reg = <0x588>;
+	};
+
+	sensorhub_ipc_cfg {
+		compatible = "huawei,sensorhub_ipc_cfg";
+		AP_IOM_MBX_NUM = <200>;
+		IOM_AP_MBX_NUM = <201>;
+	};
+
+	/*
+	 * Vendor sensorhub_ext_config: dynload file ids and sensor list ids,
+	 * copied from /sensorhub_ex of the COR-AL00 factory DTB.
+	 */
+	sensorhub_ex: sensorhub_ex {
+		compatible = "huawei,sensorhub";
+		akm_need_current = "no";
+		invensense_exist = "no";
+		isensor_version = "no";
+		adapt_sensor_list_id = <0x02 0x06 0x07 0x08 0x0b 0x0c 0x0d
+					0x0e 0x0f 0x11 0x12 0x15 0x1d>;
+		sensor_1v8_from_pmic = "no";
+		adapt_file_id = <0x08 0x09 0x0e 0x0f>;
+	};
+
+	/*
+	 * Sensors wired to the IOM3 MCU, copied from the COR-AL00 factory
+	 * DTB /sensorhub subtree (RPR531 light/prox on MCU I2C0, LSM6DS3-C
+	 * accel/gyro, AK09918 magnetometer).  GPIO-int properties are owned
+	 * by the MCU and omitted so the vendor driver uses its defaults.
+	 */
+	sensorhub {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		light {
+			als2 {
+				compatible = "huawei,rohm_rpr531_als";
+				status = "ok";
+				als_phone_type = <0x26>;
+				als_phone_version = <0x0b>;
+				als_extend_data = <0x2a5b 0x261a 0xec3 0x712 0x1911 0x15c3 0x65d 0x244 0x3e8 0x5f0 0x8fc 0xc1c>;
+				sensorlist_name = "light-rpr531";
+				vendor = "rohm";
+				is_cali_supported = <0x01>;
+				bus_number = <0x00>;
+				reg = <0x38>;
+				chip_id_register = <0x92>;
+				chip_id_value = <0xe0>;
+				file_id = <0x46>;
+				sensor_list_info_id = <0x03>;
+				sensor_type = "als";
+				poll_interval = <0x78>;
+				threshold_value = <0x01>;
+				tp_color = <0x00>;
+				again = <0x01>;
+				atime = <0xdb>;
+				init_time = <0x96>;
+			};
+		};
+
+		proximity {
+			ps2 {
+				compatible = "huawei,rohm_rpr531_ps";
+				status = "ok";
+				bus_number = <0x00>;
+				reg = <0x38>;
+				chip_id_register = <0x92>;
+				chip_id_value = <0xe0>;
+				file_id = <0x47>;
+				sensor_type = "ps";
+				sensor_list_info_id = <0x04>;
+				min_proximity_value = <0x5dc>;
+				ps_oily_threshold = <0x0c>;
+				oily_max_near_pdata = <0xbb8>;
+				max_oily_add_pdata = <0xfa>;
+				max_near_pdata_loop = <0x02>;
+				oily_count_size = <0x0c>;
+				pwindows_value = <0x2e>;
+				pwave_value = <0x1e>;
+				ps_pulse_count = <0x08>;
+				ptime = <0xff>;
+				init_time = <0x32>;
+				threshold_value = <0x1b>;
+				poll_interval = <0x64>;
+				use_oily_judge = <0x01>;
+				sensorlist_name = "proximity-rpr531";
+				vendor = "rohm";
+			};
+		};
+
+		gsensor {
+			acc3 {
+				compatible = "huawei,acc_lsm6ds3-c";
+				status = "ok";
+				used_int_pin = <0x01>;
+				bus_number = <0x00>;
+				reg = <0x6a>;
+				chip_id_register = <0x0f>;
+				chip_id_value = <0x6a>;
+				file_id = <0x22>;
+				sensor_list_info_id = <0x00>;
+				sensor_type = "acc";
+				axis_map_x = <0x00>;
+				axis_map_y = <0x01>;
+				axis_map_z = <0x02>;
+				negate_x = <0x00>;
+				negate_y = <0x01>;
+				negate_z = <0x01>;
+				offset_x = <0x00>;
+				offset_y = <0x00>;
+				offset_z = <0x00>;
+				sensitivity_x = <0x01>;
+				sensitivity_y = <0x01>;
+				sensitivity_z = <0x01>;
+				poll_interval = <0x0a>;
+				minDelay = <0xfa0>;
+				device_type = <0x01>;
+				calibrate_style = <0x00>;
+				wakeup_duration = <0x20>;
+				x_calibrate_thredhold = <0xfa>;
+				y_calibrate_thredhold = <0xfa>;
+				z_calibrate_thredhold = <0x140>;
+				sensorlist_name = "accelerometer-lsm6ds3-c";
+				vendor = "st";
+			};
+		};
+
+		gyroscope {
+			gyro3 {
+				compatible = "huawei,st-lsm6ds3-c";
+				status = "ok";
+				bus_number = <0x00>;
+				reg = <0x6a>;
+				chip_id_register = <0x0f>;
+				chip_id_value = <0x6a>;
+				file_id = <0x24>;
+				sensor_list_info_id = <0x05>;
+				sensor_type = "gyro";
+				axis_map_x = <0x00>;
+				axis_map_y = <0x01>;
+				axis_map_z = <0x02>;
+				negate_x = <0x00>;
+				negate_y = <0x01>;
+				negate_z = <0x01>;
+				poll_interval = <0x0a>;
+				calibrate_thredhold = <0x23c>;
+				still_calibrate_threshold = <0x14>;
+				minDelay = <0xfa0>;
+				sensorlist_name = "gyroscope-lsm6ds3-c";
+				vendor = "st";
+			};
+		};
+
+		compass {
+			mag3 {
+				compatible = "huawei,akm-akm09918";
+				status = "ok";
+				bus_number = <0x00>;
+				reg = <0x0c>;
+				chip_id_register = <0x00>;
+				chip_id_value = <0x48>;
+				file_id = <0x43>;
+				sensor_list_info_id = <0x01>;
+				sensor_type = "mag";
+				outbit = <0x00>;
+				calibrate_method = <0x02>;
+				axis_map_x = <0x00>;
+				axis_map_y = <0x01>;
+				axis_map_z = <0x02>;
+				negate_x = <0x00>;
+				negate_y = <0x00>;
+				negate_z = <0x00>;
+				poll_interval = <0x0a>;
+				softiron_parameter = <0x10 0x27 0x00 0x00 0x00 0x00 0x00 0x00 0x10 0x27 0x00 0x00 0x00 0x00 0x00 0x00 0x10 0x27 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00>;
+				sensorlist_name = "akm-akm09918";
+				vendor = "akm";
+				threshold_for_als_calibrate = <0xdac>;
+			};
+		};
+	};
+
+	sensorhub_io_power: sensorhub_io_power {
+		compatible = "huawei,sensorhub_io";
 		interrupt-parent = <&gic>;
-		interrupts = <GIC_SPI 172 IRQ_TYPE_LEVEL_HIGH>;	/* ao-mailbox-1, 0xac */
-		status = "disabled";
+		interrupts = <GIC_SPI 112 IRQ_TYPE_LEVEL_HIGH>;
+		sensor-io-supply = <&ldo24>;
+		need-reset = <1>;
+		set-3v = <1>;
+		status = "okay";
 	};
 
 	/*
@@ -2254,7 +2509,6 @@
 
 /* ---- misc board devices ---------------------------------------------- */
 &fingerprint { status = "disabled"; };
-&iomcu_sensorhub { status = "disabled"; };
 &hall { status = "disabled"; };
 &battery { status = "disabled"; };
 &hisi_battery { status = "disabled"; };

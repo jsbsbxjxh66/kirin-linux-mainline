@@ -96,5 +96,5 @@ obj-$(CONFIG_INPUT_WM831X_ON)		+= wm831x-on.o
 obj-$(CONFIG_INPUT_XEN_KBDDEV_FRONTEND)	+= xen-kbdfront.o
 obj-$(CONFIG_INPUT_YEALINK)		+= yealink.o
 obj-$(CONFIG_INPUT_IDEAPAD_SLIDEBAR)	+= ideapad_slidebar.o
-obj-$(CONFIG_IOM3_SENSORHUB)		+= iom3_sensorhub.o
 obj-$(CONFIG_AK8789_HALL)		+= ak8789_hall.o
+obj-$(CONFIG_IOM3_INPUTHUB)	+= iom3_inputhub/

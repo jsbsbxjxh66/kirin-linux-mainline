@@ -1005,21 +1005,6 @@ config INPUT_STPMIC1_ONKEY
 	  To compile this driver as a module, choose M here: the
 	  module will be called stpmic1_onkey.
 
-config IOM3_SENSORHUB
-	tristate "Hisilicon IOM3 sensorhub IPC client"
-	depends on OF && (ARCH_HISI || COMPILE_TEST)
-	help
-	  Say Y here to enable the AP-side client for the Hisilicon IOM3
-	  sensorhub found on Kirin 970 (Hi3670) boards such as the Honor Play
-	  (COR-AL00).  The board's accelerometer, gyroscope, magnetometer,
-	  ambient-light and proximity sensors are wired to the IOM3 MCU rather
-	  than the application processor, and are reached through the AP <-> IOM3
-	  inter-processor mailbox.  This driver brings the MCU up and speaks its
-	  packet protocol directly over the mailbox registers.
-
-	  To compile this driver as a module, choose M here: the module will be
-	  called iom3_sensorhub.
-
 config AK8789_HALL
 	tristate "AK8789 Hall-effect sensor"
 	depends on GPIOLIB && OF && (ARCH_HISI || COMPILE_TEST)
@@ -1036,3 +1021,5 @@ config AK8789_HALL
 	  called ak8789_hall.
 
 endif
+
+source "drivers/input/misc/iom3_inputhub/Kconfig"

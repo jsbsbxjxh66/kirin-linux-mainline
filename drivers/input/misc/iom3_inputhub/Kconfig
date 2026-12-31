@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config IOM3_INPUTHUB
+	tristate "Huawei IOM3 sensorhub stack (port of vendor inputhub)"
+	depends on OF && (ARCH_HISI || COMPILE_TEST)
+	depends on HISI_MAILBOX && HISI_RPROC
+	help
+	  Port of the Huawei Android driver stack
+	  drivers/huawei_platform/inputhub/kirin970 (contexthub_boot,
+	  contexthub_route, contexthub_pm, contexthub_recovery,
+	  sensor_detect, sensor_config, sensor_channel, sensor_sysfs,
+	  sensor_feima and the contexthub shared-memory transport) to the
+	  mainline kernel.
+
+	  On Kirin 970 boards (Hi3670, e.g. Honor Play COR-AL00) the motion
+	  and environment sensors (accelerometer, gyroscope, magnetometer,
+	  ambient light, proximity) are wired to the IOM3 sensor MCU's own
+	  I2C bus and are not visible to the application processor.  This
+	  driver talks to the MCU through the vendor hisi_rproc/hisi_mailbox
+	  HiIPCV230 AO channels (HISI_RPROC_AO_MBX0/AO_MBX1): it boots the
+	  MCU, runs the vendor I2C detection, sends the dynload file list,
+	  configures the detected sensors from the device tree (/sensorhub,
+	  /sensorhub_ex, /sensorhub_io_power) and receives reports over DDR
+	  shared memory (TAG_SHAREMEM) or the mailbox.
+
+	  It exposes the vendor user-space interface: /dev/sensorhub, the
+	  "sensors" sysfs class and /proc/sensorhub_logbuff.  Required
+	  device tree nodes: the HiIPCV230 ipc@fff22000 controller with its
+	  ao-mailbox children, sensorhub_ipc_cfg, sensorhub_status,
+	  sensorhub_nmi, sensorhub_ex, sensorhub_io_power and the sensor
+	  nodes carrying sensor_type under /sensorhub.
+
+	  Informational logging is suppressed by default; enable it with
+	  iom3_inputhub.verbose=1 on the kernel command line (or the
+	  verbose module parameter when built as a module).  Errors and
+	  warnings are always logged.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called iom3_inputhub.
+
+config IOM3_INPUTHUB_IIO
+	bool "IIO bridge for the IOM3 sensorhub stack"
+	depends on IOM3_INPUTHUB && IIO
+	default y
+	help
+	  Registers the sensors managed by the IOM3 MCU as standard IIO
+	  devices on top of IOM3_INPUTHUB, exposing the mainline IIO ABI:
+
+	    iom3-accel  in_accel_{x,y,z}_{raw,scale},  sampling_frequency
+	    iom3-gyro   in_anglvel_{x,y,z}_{raw,scale}
+	    iom3-mag    in_magn_{x,y,z}_{raw,scale}
+	    iom3-light  in_illuminance_{raw,scale}
+	    iom3-prox   in_proximity_{raw,scale}
+
+	  Writing a non-zero sampling frequency (Hz) enables the sensor and
+	  programs the MCU report interval through the vendor inputhub
+	  command path; writing 0 disables it.  Scale converts the MCU raw
+	  units to m/s^2 (accel), rad/s (gyro), gauss (mag), lux (light) and
+	  a 0 = near / 1 = far proximity value.
+
+	  The MCU protocol, calibration and sensor configuration stay in
+	  the ported inputhub code; this option only adds the IIO front-end.
+	  Say N to keep only the vendor /dev/sensorhub interface.

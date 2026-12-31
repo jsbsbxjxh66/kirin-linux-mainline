@@ -243,9 +243,12 @@
 
 					ldo24: ldo24 {
 						regulator-name = "ldo24";
+						/* vendor DT keeps the sensor IO rail
+						 * always on; the MCU brings its I2C
+						 * controller up against this rail. */
+						regulator-always-on;
 						regulator-min-microvolt = <2500000>;
 						regulator-max-microvolt = <3300000>;
-						regulator-always-on;
 					};
 
 					ldo25: ldo25 {
