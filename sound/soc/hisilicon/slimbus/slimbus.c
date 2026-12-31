@@ -1654,6 +1654,9 @@ static int slimbus_clk_init(struct platform_device *pdev, struct slimbus_private
 	/* get pmu audio clk */
 	pd->pmu_audio_clk = devm_clk_get(dev, "clk_pmuaudioclk");
 	if (IS_ERR_OR_NULL(pd->pmu_audio_clk)) {
+		ret = pd->pmu_audio_clk ? PTR_ERR(pd->pmu_audio_clk) : -ENODEV;
+		if (ret == -EPROBE_DEFER)
+			return ret;
 		dev_err(dev, "devm_clk_get: pmu_audio_clk not found!\n");
 		return -EFAULT;
 	}
@@ -1667,7 +1670,13 @@ static int slimbus_clk_init(struct platform_device *pdev, struct slimbus_private
 
 	pd->asp_subsys_clk = devm_clk_get(dev, "clk_asp_subsys");
 	if (IS_ERR_OR_NULL(pd->asp_subsys_clk)) {
+		ret = pd->asp_subsys_clk ? PTR_ERR(pd->asp_subsys_clk) : -ENODEV;
+		if (ret == -EPROBE_DEFER) {
+			clk_disable_unprepare(pd->pmu_audio_clk);
+			return ret;
+		}
 		dev_err(dev, "devm_clk_get: clk_asp_subsys not found!\n");
+		ret = -EFAULT;
 		goto  pmu_audio_clk_enable_err;
 	}
 
@@ -1681,24 +1690,28 @@ static int slimbus_clk_init(struct platform_device *pdev, struct slimbus_private
 	resource = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	if (!resource) {
 		dev_err(dev, "get IORESOURCE_MEM failed\n");
+		ret = -EFAULT;
 		goto asp_subsys_clk_enable_err;
 	}
 
 	pd->base_addr = ioremap(resource->start, resource_size(resource));
 	if (!pd->base_addr) {
 		dev_err(dev, "remap base address %pK failed\n", (void*)resource->start);
+		ret = -EFAULT;
 		goto asp_subsys_clk_enable_err;
 	}
 
 	resource = platform_get_resource(pdev, IORESOURCE_MEM, 1);
 	if (!resource) {
 		dev_err(dev, "get IORESOURCE_MEM failed\n");
+		ret = -EFAULT;
 		goto get_aspres_err;
 	}
 
 	pd->asp_reg_base_addr = ioremap(resource->start, resource_size(resource));
 	if (!pd->asp_reg_base_addr) {
 		dev_err(dev, "remap base address %pK failed\n", (void*)resource->start);
+		ret = -EFAULT;
 		goto get_aspres_err;
 	}
 
@@ -1720,7 +1733,7 @@ pmu_audio_clk_enable_err:
 	clk_disable_unprepare(pd->pmu_audio_clk);
 get_pmu_audio_clk_err:
 
-	return -EFAULT;
+	return ret ? ret : -EFAULT;
 }
 
 static int slimbus_asp_power_init(struct platform_device *pdev, struct resource *resource, struct slimbus_private_data *pd)
@@ -1762,14 +1775,16 @@ static int slimbus_asp_power_init(struct platform_device *pdev, struct resource 
 
 	pd->regu_asp = devm_regulator_get(dev, "slimbus-reg");
 	if (IS_ERR(pd->regu_asp)) {
-		pr_err("couldn't get regulators !\n");
-		return -EFAULT;
+		ret = PTR_ERR(pd->regu_asp);
+		if (ret != -EPROBE_DEFER)
+			pr_err("couldn't get regulators !\n");
+		return ret;
 	}
 
 	ret = regulator_enable(pd->regu_asp);
 	if (ret) {
 		pr_err("couldn't enable regulators %d\n", ret);
-		return -EFAULT;
+		return ret;
 	}
 
 	return ret;
@@ -1890,6 +1905,17 @@ static int slimbus_probe(struct platform_device *pdev)
 		goto map_asp_err;
 	} else if (ret == -EFAULT) {
 		goto map_sctrl_err;
+	} else if (ret) {
+		/* -EPROBE_DEFER and other errors: unwind clk/mappings and
+		 * let the driver core retry once the ASP regulator exists. */
+		iounmap(pd->sctrl_base_addr);
+		iounmap(pd->asp_reg_base_addr);
+		slimbus_utils_deinit();
+		iounmap(pd->base_addr);
+		clk_disable_unprepare(pd->asp_subsys_clk);
+		clk_disable_unprepare(pd->pmu_audio_clk);
+		pdata = NULL;
+		return ret;
 	}
 
 	pdata = pd;
