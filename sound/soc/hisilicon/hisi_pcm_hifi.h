@@ -165,6 +165,9 @@ struct hisi_pcm_runtime_data {
 	struct snd_pcm_substream *substream;
 	long snd_pre_time;
 	bool using_thread_flag; /* indicate stream using thread */
+	bool slimbus_tracks_active; /* PCM trigger holds Slimbus DSP tracks */
+	bool earpiece_active; /* playback routed to the earpiece DAPM path */
+	bool capture_pm_held; /* capture stream holds the codec controller */
 	struct hisi_pcm_mmap_buf *mmap_buf;	/* dma-buf share memory info, only used in mmap */
 	struct pcm_ap_hifi_buf hifi_buf; /* record ap-hifi share buffer info, only used in mmap */
 	unsigned long frame_counter; /* record frames processed count, only used in mmap */

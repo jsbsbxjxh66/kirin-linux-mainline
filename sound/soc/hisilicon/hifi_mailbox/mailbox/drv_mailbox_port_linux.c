@@ -1,3 +1,4 @@
+#include <linux/module.h>
 
 
 /*****************************************************************************
@@ -30,6 +31,7 @@
 #include "drv_mailbox_debug.h"
 //#include "drv_mailbox_linux.h"
 #include "bsp_drv_ipc.h"
+#include "../../hisi_audio_sched.h"
 
 /*****************************************************************************
   1 可维可测信息中包含的C文件编号宏定义
@@ -222,7 +224,7 @@ MAILBOX_LOCAL int mailbox_receive_task(void * data)
     struct sched_param param;
 
     param.sched_priority = (proc->priority < MAX_RT_PRIO) ? proc->priority : (MAX_RT_PRIO-1);
-    (void)sched_setscheduler(current, SCHED_FIFO, &param);
+    (void)hisi_audio_sched_setscheduler(current, SCHED_FIFO, &param);
 
     /*set_freezable();*/          /*  advised by l56193         */
 
@@ -695,3 +697,5 @@ MAILBOX_EXTERN int mailbox_get_timestamp(void)
 }
 
 
+
+EXPORT_SYMBOL_GPL(mailbox_get_timestamp);

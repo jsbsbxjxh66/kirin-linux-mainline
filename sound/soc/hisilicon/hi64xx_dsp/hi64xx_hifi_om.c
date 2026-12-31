@@ -39,6 +39,7 @@
 #include "hifi_lpp.h"
 #include "hi64xx_hifi_misc.h"
 #include "hi64xx_hifi_anc_beta.h"
+#include "../hisi_audio_sched.h"
 
 /*lint -e655 -e838 -e730*/
 
@@ -63,9 +64,9 @@
 #define HOOK_AP_DMA_INTERVAL (20) /* ms */
 #define HOOK_DSP_DMA_INTERVAL (5) /* ms */
 #define HOOK_AP_DSP_DMA_TIMES ((HOOK_AP_DMA_INTERVAL) / (HOOK_DSP_DMA_INTERVAL))
-#define HOOK_PATH_BETA_CLUB "/data/log/codec_dsp/beta_club/"
-#define HOOK_PATH_VISUAL_TOOL "/data/log/codec_dsp/visual_tool/"
-#define HOOK_PATH_DEFAULT "/data/log/codec_dsp/default/"
+#define HOOK_PATH_BETA_CLUB "/tmp/log/codec_dsp/beta_club/"
+#define HOOK_PATH_VISUAL_TOOL "/tmp/log/codec_dsp/visual_tool/"
+#define HOOK_PATH_DEFAULT "/tmp/log/codec_dsp/default/"
 #define HOOK_RECORD_FILE "hi64xx_dsp_hook.data"
 #define HOOK_RECORD_MAX_LENGTH (200)
 #define HOOK_FILE_NAME_MAX_LENGTH (100)
@@ -1129,7 +1130,7 @@ int hi64xx_hifi_om_init(struct hi64xx_irq *irqmgr, unsigned int codec_type)
 		/* set high prio */
 		memset(&param, 0, sizeof(struct sched_param));
 		param.sched_priority = MAX_RT_PRIO - 20;
-		ret = sched_setscheduler(priv->runtime[i].kthread, SCHED_RR, &param);
+		ret = hisi_audio_sched_setscheduler(priv->runtime[i].kthread, SCHED_RR, &param);
 		if (ret)
 			HI64XX_DSP_ERROR("set thread schedule priorty failed:%d.\n", i);
 	}
@@ -1180,8 +1181,5 @@ void hi64xx_hifi_om_deinit(void)
 	om_priv = NULL;
 }
 
-MODULE_AUTHOR("LiuJinHong <liujinhong@hisilicon.com>");
-MODULE_DESCRIPTION("Hisilicon (R) HI64XX OM Driver");
-MODULE_LICENSE("GPL");
 MODULE_ALIAS("platform:" DRV_NAME);
 MODULE_VERSION(HI64XX_OM_DRIVER_VERSION);

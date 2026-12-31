@@ -148,7 +148,28 @@ static struct platform_driver hi3660_hi6403_driver = {
 		.of_match_table = hi3660_hi6403_of_match,
 	},
 };
-module_platform_driver(hi3660_hi6403_driver);
+int hisi_audio_machine_init(void)
+{
+	return platform_driver_register(&hi3660_hi6403_driver);
+}
+
+void hisi_audio_machine_exit(void)
+{
+	platform_driver_unregister(&hi3660_hi6403_driver);
+}
+
+static int __init hi3660_hi6403_mod_init(void)
+{
+	return hisi_audio_machine_init();
+}
+
+static void __exit hi3660_hi6403_mod_exit(void)
+{
+	hisi_audio_machine_exit();
+}
+
+module_init(hi3660_hi6403_mod_init);
+module_exit(hi3660_hi6403_mod_exit);
 
 MODULE_AUTHOR("liuyang <liuyang66@hisilicon.com>");
 MODULE_DESCRIPTION("ALSA SoC for Hisilicon hi3660 with hi6403 codec");

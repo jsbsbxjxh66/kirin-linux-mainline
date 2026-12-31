@@ -548,5 +548,3 @@ void hi64xx_hifi_img_dl_deinit(void)
 }
 EXPORT_SYMBOL(hi64xx_hifi_img_dl_deinit);
 
-MODULE_DESCRIPTION("hi64xx hifi misc driver");
-MODULE_LICENSE("GPL");

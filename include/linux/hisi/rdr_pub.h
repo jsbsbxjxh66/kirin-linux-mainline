@@ -20,8 +20,8 @@
 #define STR_TASKNAME_MAXLEN		16
 #define STR_USERDATA_MAXLEN		64
 
-#define PATH_ROOT           "/data/hisi_logs/"
-#define RDR_REBOOT_TIMES_FILE    "/data/hisi_logs/reboot_times.log"
+#define PATH_ROOT           "/tmp/hisi_logs/"
+#define RDR_REBOOT_TIMES_FILE    "/tmp/hisi_logs/reboot_times.log"
 #define RDR_ERECOVERY_REASON_FILE    "/cache/recovery/last_erecovery_entry"
 #define RDR_UNEXPECTED_REBOOT_MARK_ADDR    0x2846579
 

@@ -127,7 +127,16 @@ MAILBOX_GLOBAL unsigned int mailbox_read_msg_data(
 }
 /*lint -e838*/
 
-extern bool is_hifi_loaded(void);
+#include <linux/module.h>
+
+static bool (*mailbox_hifi_loaded_cb)(void);
+
+void mailbox_set_hifi_loaded_cb(bool (*cb)(void))
+{
+	mailbox_hifi_loaded_cb = cb;
+}
+EXPORT_SYMBOL_GPL(mailbox_set_hifi_loaded_cb);
+
 MAILBOX_EXTERN unsigned int mailbox_send_msg(                 unsigned int            mailcode,                 const void              *data,                 unsigned int            length);
 MAILBOX_EXTERN unsigned int mailbox_send_msg(
                 unsigned int            mailcode,
@@ -137,7 +146,7 @@ MAILBOX_EXTERN unsigned int mailbox_send_msg(
 	int  ret_val = MAILBOX_OK;
 	unsigned int  try_go_on = MAILBOX_TRUE;
 	int  try_times = 0;
-	if (!is_hifi_loaded())
+	if (!mailbox_hifi_loaded_cb || !mailbox_hifi_loaded_cb())
 		return MAILBOX_HIFI_NOT_LOAD;
 	ret_val= BSP_CPU_StateGet(mailbox_get_dst_id(mailcode));
 	if (!ret_val) {
@@ -173,3 +182,21 @@ MAILBOX_EXTERN unsigned int mailbox_send_msg(
 }
 /*lint +e838*/
 
+static int __init hi_hifi_mailbox_mod_init(void)
+{
+	return 0;
+}
+
+static void __exit hi_hifi_mailbox_mod_exit(void)
+{
+}
+
+module_init(hi_hifi_mailbox_mod_init);
+module_exit(hi_hifi_mailbox_mod_exit);
+
+MODULE_DESCRIPTION("HiSilicon HiFi mailbox driver");
+MODULE_LICENSE("GPL");
+
+EXPORT_SYMBOL_GPL(mailbox_read_msg_data);
+EXPORT_SYMBOL_GPL(mailbox_reg_msg_cb);
+EXPORT_SYMBOL_GPL(mailbox_send_msg);

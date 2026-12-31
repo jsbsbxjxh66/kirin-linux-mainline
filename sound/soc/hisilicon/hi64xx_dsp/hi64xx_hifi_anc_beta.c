@@ -19,8 +19,8 @@
 #define CODEC_DSP_ANC_ERR_BASE_ID        916000000
 #define CODEC_DSP_SMARTPA_ERR_BASE_ID    916000100
 #define VIRTUAL_BTN_INFO_EVENT_ID        931001002
-#define HOOK_PATH_BETA_CLUB "/data/log/codec_dsp/beta_club/"
-#define HOOK_PATH_VIRTUAL_BTN "/data/log/codec_dsp/"
+#define HOOK_PATH_BETA_CLUB "/tmp/log/codec_dsp/beta_club/"
+#define HOOK_PATH_VIRTUAL_BTN "/tmp/log/codec_dsp/"
 #define FULL_PERMISSION true
 #define SAFE_PERMISSION false
 #define EVENTLEVEL E916000001_EVENTLEVEL_INT
@@ -221,6 +221,12 @@ int dsm_beta_dump_file(void* data, bool create_dir)
 		hi64xx_hifi_create_hook_dir(HOOK_PATH_BETA_CLUB);
 
 	snprintf(fullname, sizeof(fullname) - 1, "%s%s", HOOK_PATH_BETA_CLUB, "pa_om_info.log");
+
+	HI64XX_DSP_ERROR("DSM info: size=%u module=%u class=%u level=%u code=%d line=%u info=%08x %08x %08x %08x\n",
+		info->msgSize, info->errModule, info->errClass, info->errLevel,
+		info->errCode, info->errLineNum,
+		((unsigned int *)info->errInfo)[0], ((unsigned int *)info->errInfo)[1],
+		((unsigned int *)info->errInfo)[2], ((unsigned int *)info->errInfo)[3]);
 
 	if( info->msgSize > sizeof(MLIB_DSM_DFT_INFO)) {
 		hi64xx_hifi_dump_to_file((char *)info, sizeof(MLIB_DSM_DFT_INFO), fullname);

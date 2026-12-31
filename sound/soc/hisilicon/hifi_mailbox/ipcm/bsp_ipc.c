@@ -148,6 +148,8 @@ struct notifier_block rx_nb;
 #define MAX_SEND_IPC_TRY    3
 
 
+static bool rx_registered;
+
 static int hisi_hifi_mbox_init(void)
 {
 	int ret = 0;
@@ -160,8 +162,18 @@ static int hisi_hifi_mbox_init(void)
 	ret = RPROC_MONITOR_REGISTER(rproc_id, &rx_nb);
 	if (ret)
 		pr_info("%s:RPROC_MONITOR_REGISTER failed", __func__);
+	else
+		rx_registered = true;
 
 	return ret;
+}
+
+static void hisi_hifi_mbox_exit(void)
+{
+	if (rx_registered) {
+		RPROC_MONITOR_UNREGISTER(HISI_RPROC_HIFI_MBX2, &rx_nb);
+		rx_registered = false;
+	}
 }
 
 /*
@@ -335,6 +347,17 @@ err1:
 *
 * 修改记录  : 2011年4月11日 wangjing creat
 *****************************************************************************/
+void DRV_IPCIntDeInit(void)
+{
+	if (BSP_TRUE != g_stIpcDev.bInit)
+		return;
+
+	hisi_hifi_mbox_exit();
+	drv_ipc_int_deinit();
+	g_stIpcDev.bInit = BSP_FALSE;
+}
+EXPORT_SYMBOL(DRV_IPCIntDeInit);
+
 BSP_S32 IPC_IntEnable (IPC_INT_LEV_E ulLvl)
 {
 	/*参数检查*/
@@ -601,3 +624,5 @@ EXPORT_SYMBOL(IPC_IntConnect);
 EXPORT_SYMBOL(IPC_IntSend);
 
 
+
+EXPORT_SYMBOL_GPL(DRV_IPCIntInit);

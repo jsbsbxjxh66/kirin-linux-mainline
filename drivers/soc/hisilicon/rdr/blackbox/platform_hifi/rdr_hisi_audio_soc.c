@@ -49,6 +49,7 @@
 #include <dsm_audio/dsm_audio.h>
 #include <linux/mm.h>
 #include <linux/dma-map-ops.h>
+#include <linux/cma.h>
 #include <linux/dma-mapping.h>
 #include <linux/remoteproc.h>
 #include <linux/hisi/hisi_drmdriver.h>
@@ -799,7 +800,7 @@ static int rdr_hifi_cma_alloc(phys_addr_t *hifi_addr)
 		return -EINVAL;
 	}
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0))
-	page = dma_alloc_from_contiguous(dev->device, HIFI_CMA_IMAGE_SIZE >> PAGE_SHIFT, align_val, GFP_KERNEL);
+	page = cma_alloc(dev_get_cma_area(dev->device), HIFI_CMA_IMAGE_SIZE >> PAGE_SHIFT, align_val, false);
 #else
 	page = dma_alloc_from_contiguous(dev->device, HIFI_CMA_IMAGE_SIZE >> PAGE_SHIFT, align_val);
 #endif
@@ -834,7 +835,7 @@ static int rdr_hifi_cma_alloc(phys_addr_t *hifi_addr)
 			create_mapping_late(phys, (unsigned long)phys_to_virt(phys),
 				HIFI_CMA_IMAGE_SIZE, __pgprot(PROT_NORMAL));
 #endif
-			(void)dma_release_from_contiguous(dev->device,
+			(void)cma_release(dev_get_cma_area(dev->device),
 				phys_to_page(phys),
 				(int)HIFI_CMA_IMAGE_SIZE >> PAGE_SHIFT);
 			return -EACCES;
@@ -870,7 +871,7 @@ static int rdr_hifi_cma_free(phys_addr_t addr)
 	create_mapping_late(addr, (unsigned long)phys_to_virt(addr),
 		HIFI_CMA_IMAGE_SIZE, __pgprot(PROT_NORMAL));
 #endif
-	(void)dma_release_from_contiguous(dev->device,
+	(void)cma_release(dev_get_cma_area(dev->device),
 		phys_to_page(addr),
 		(int)HIFI_CMA_IMAGE_SIZE >> PAGE_SHIFT);
 
@@ -1457,19 +1458,15 @@ static struct platform_driver hisi_hifi_cma_driver = {
 	.remove = hisi_hifi_cma_remove,
 };/*lint !e785*/
 
-static int __init hisi_hifi_cma_init(void)
+int hisi_audio_rdr_cma_init(void)
 {
 	return platform_driver_register(&hisi_hifi_cma_driver);/*lint !e64*/
 }
 /*lint -e528 -e753*/
-subsys_initcall(hisi_hifi_cma_init);
 
-static void __exit hisi_hifi_cma_exit(void)
+void hisi_audio_rdr_cma_exit(void)
 {
 	platform_driver_unregister(&hisi_hifi_cma_driver);
 }
-module_exit(hisi_hifi_cma_exit);
 
-MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("Hisilicon hifi reset cma module");
 

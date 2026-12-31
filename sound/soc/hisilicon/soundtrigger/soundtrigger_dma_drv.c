@@ -33,9 +33,11 @@
 #include <linux/wakelock.h>
 #include <linux/clk.h>
 #include <linux/clk-provider.h>
+#include "hisi_audio_clk.h"
 #include <linux/hwspinlock.h>
 #include <linux/semaphore.h>
 #include <linux/hisi/hi64xx_hifi_misc.h>
+#include <linux/hisi/hi64xx/hi64xx_vad.h>
 
 #include <sound/core.h>
 #include <sound/dmaengine_pcm.h>
@@ -876,7 +878,7 @@ static int32_t dma_open(struct st_fast_status * fast_status)
 	dma_drv_info->dma_int_fast_flag = 0;
 	dma_drv_info->dma_int_nomal_flag = 0;
 
-	logi("soundtrigger_dma open aspclk:%d, --\n", __clk_get_enable_count(dma_drv_info->asp_subsys_clk));
+	logi("soundtrigger_dma open aspclk:%d, --\n", hisi_audio_clk_enable_count(dma_drv_info->asp_subsys_clk));
 
 	err = clk_prepare_enable(dma_drv_info->asp_subsys_clk);
 	if (err) {
@@ -884,7 +886,7 @@ static int32_t dma_open(struct st_fast_status * fast_status)
 		goto err_exit;
 	}
 
-	logi("soundtrigger_dma open aspclk:%d, ++\n", __clk_get_enable_count(dma_drv_info->asp_subsys_clk));
+	logi("soundtrigger_dma open aspclk:%d, ++\n", hisi_audio_clk_enable_count(dma_drv_info->asp_subsys_clk));
 
 	dma_drv_info->soundtrigger_dma_drv_state = DMA_DRV_INIT;
 	return 0;
@@ -975,11 +977,11 @@ static int32_t dma_close(void)
 	if (wake_lock_active(&dma_drv_info->st_wake_lock))
 		wake_unlock(&dma_drv_info->st_wake_lock);/*lint !e455*/
 
-	logi("soundtrigger_dma close aspclk:%d, ++\n", __clk_get_enable_count(dma_drv_info->asp_subsys_clk));
+	logi("soundtrigger_dma close aspclk:%d, ++\n", hisi_audio_clk_enable_count(dma_drv_info->asp_subsys_clk));
 
 	clk_disable_unprepare(dma_drv_info->asp_subsys_clk);
 
-	logi("soundtrigger_dma close aspclk:%d, --\n", __clk_get_enable_count(dma_drv_info->asp_subsys_clk));
+	logi("soundtrigger_dma close aspclk:%d, --\n", hisi_audio_clk_enable_count(dma_drv_info->asp_subsys_clk));
 
 	return 0;
 err_exit:
@@ -1811,22 +1813,67 @@ static struct platform_driver soundtrigger_dma_driver = {
 	.remove 	= soundtrigger_dma_drv_remove,
 };
 
-static int32_t __init soundtrigger_dma_drv_init(void)
+int hisi_audio_soundtrigger_dma_init(void)
 {
 	logi( "soundtrigger dma drv init.\n");
 	return platform_driver_register(&soundtrigger_dma_driver);
 }
-module_init(soundtrigger_dma_drv_init);
 
-static void __exit soundtrigger_dma_drv_exit(void)
+void hisi_audio_soundtrigger_dma_exit(void)
 {
 	platform_driver_unregister(&soundtrigger_dma_driver);
 }
-module_exit(soundtrigger_dma_drv_exit);
+
+extern int hisi_audio_soundtrigger_event_init(void);
+extern void hisi_audio_soundtrigger_event_exit(void);
+
+static const struct hi64xx_soundtrigger_ops hi64xx_st_ops = {
+	.init = hi64xx_soundtrigger_init,
+	.close = hi64xx_soundtrigger_dma_close,
+};
+
+static const struct soundtrigger_mailbox_ops st_mbox_ops = {
+	.start_recognition_msg = start_recognition_msg,
+	.stop_recognition_msg = stop_recognition_msg,
+	.parameter_set_msg = parameter_set_msg,
+	.get_handle_msg = get_handle_msg,
+};
+
+static int __init hisi_soundtrigger_mod_init(void)
+{
+	int ret;
+
+	ret = hisi_audio_soundtrigger_event_init();
+	if (ret)
+		return ret;
+	ret = hisi_audio_soundtrigger_dma_init();
+	if (ret) {
+		hisi_audio_soundtrigger_event_exit();
+		return ret;
+	}
+
+	hi64xx_vad_register_event_ops(hw_soundtrigger_event_input,
+					hw_soundtrigger_event_uevent);
+	hi64xx_hifi_register_soundtrigger_ops(&hi64xx_st_ops);
+	hifi_lpp_register_st_ops(&st_mbox_ops);
+	return 0;
+}
+
+static void __exit hisi_soundtrigger_mod_exit(void)
+{
+	hifi_lpp_register_st_ops(NULL);
+	hi64xx_hifi_register_soundtrigger_ops(NULL);
+	hi64xx_vad_register_event_ops(NULL, NULL);
+	hisi_audio_soundtrigger_dma_exit();
+	hisi_audio_soundtrigger_event_exit();
+}
+
+module_init(hisi_soundtrigger_mod_init);
+module_exit(hisi_soundtrigger_mod_exit);
 
 MODULE_AUTHOR("Yue Yu <yuyue321@hisilicon.com>");
 MODULE_DESCRIPTION("Hisilicon (R) Soundtrigger DMA Driver");
-MODULE_LICENSE("GPL v2");
+MODULE_LICENSE("GPL");
 MODULE_ALIAS("platform:" DRV_NAME);
 MODULE_VERSION(HISILICON_SOUNDTRIGGER_DMA_DRIVER_VERSION);
 

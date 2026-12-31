@@ -32,26 +32,70 @@ struct hi3670_lpm_reg {
 	struct device *dev;
 	struct regulator_desc rdesc;
 	struct regulator_dev *rdev;
-	struct mbox_client cl;
-	struct mbox_chan *mbox;
-	struct completion ack;
 	struct mutex lock;
-	u32 ack_msg[HI3670_LPM_MSG_LEN];
 	u32 msg[HI3670_LPM_MSG_LEN];
 	u32 enable_cmd[2];
 	u32 disable_cmd[2];
 	u32 voltage;
-	bool ack_valid;
 	bool enabled;
 };
 
+/*
+ * All LPM3 regulators share the single synchronous LPM3 mailbox channel 14.
+ * The mailbox core allows only one client per channel, so keep one shared
+ * channel here and serialize commands across regulator instances.
+ */
+static DEFINE_MUTEX(hi3670_lpm_mbox_lock);
+static struct mbox_client hi3670_lpm_client;
+static struct mbox_chan *hi3670_lpm_mbox;
+static struct completion hi3670_lpm_done;
+static u32 hi3670_lpm_ack_msg[HI3670_LPM_MSG_LEN];
+static bool hi3670_lpm_ack_valid;
+static int hi3670_lpm_mbox_users;
+
 static void hi3670_lpm_reg_rx(struct mbox_client *cl, void *msg)
 {
-	struct hi3670_lpm_reg *reg = container_of(cl, struct hi3670_lpm_reg, cl);
+	memcpy(hi3670_lpm_ack_msg, msg, sizeof(hi3670_lpm_ack_msg));
+	hi3670_lpm_ack_valid = true;
+	complete(&hi3670_lpm_done);
+}
 
-	memcpy(reg->ack_msg, msg, sizeof(reg->ack_msg));
-	reg->ack_valid = true;
-	complete(&reg->ack);
+static int hi3670_lpm_mbox_get(struct device *dev)
+{
+	struct mbox_chan *mbox;
+	int ret = 0;
+
+	mutex_lock(&hi3670_lpm_mbox_lock);
+	if (!hi3670_lpm_mbox) {
+		memset(&hi3670_lpm_client, 0, sizeof(hi3670_lpm_client));
+		hi3670_lpm_client.dev = dev;
+		hi3670_lpm_client.rx_callback = hi3670_lpm_reg_rx;
+		hi3670_lpm_client.tx_block = false;
+		init_completion(&hi3670_lpm_done);
+
+		mbox = mbox_request_channel(&hi3670_lpm_client, 0);
+		if (IS_ERR(mbox)) {
+			ret = dev_err_probe(dev, PTR_ERR(mbox),
+					    "failed to request LPM3 mailbox\n");
+			mutex_unlock(&hi3670_lpm_mbox_lock);
+			return ret;
+		}
+		hi3670_lpm_mbox = mbox;
+	}
+	hi3670_lpm_mbox_users++;
+	mutex_unlock(&hi3670_lpm_mbox_lock);
+
+	return ret;
+}
+
+static void hi3670_lpm_mbox_put(void)
+{
+	mutex_lock(&hi3670_lpm_mbox_lock);
+	if (hi3670_lpm_mbox_users && --hi3670_lpm_mbox_users == 0) {
+		mbox_free_channel(hi3670_lpm_mbox);
+		hi3670_lpm_mbox = NULL;
+	}
+	mutex_unlock(&hi3670_lpm_mbox_lock);
 }
 
 static int hi3670_lpm_reg_send(struct hi3670_lpm_reg *reg, const u32 *cmd)
@@ -62,27 +106,40 @@ static int hi3670_lpm_reg_send(struct hi3670_lpm_reg *reg, const u32 *cmd)
 	reg->msg[0] = cmd[0];
 	reg->msg[1] = cmd[1];
 
-	reg->ack_valid = false;
-	reinit_completion(&reg->ack);
+	mutex_lock(&hi3670_lpm_mbox_lock);
+	if (!hi3670_lpm_mbox) {
+		mutex_unlock(&hi3670_lpm_mbox_lock);
+		return -ENODEV;
+	}
 
-	ret = mbox_send_message(reg->mbox, reg->msg);
-	if (ret < 0)
+	hi3670_lpm_ack_valid = false;
+	reinit_completion(&hi3670_lpm_done);
+
+	ret = mbox_send_message(hi3670_lpm_mbox, reg->msg);
+	if (ret < 0) {
+		mutex_unlock(&hi3670_lpm_mbox_lock);
 		return ret;
+	}
 
-	if (!wait_for_completion_timeout(&reg->ack,
+	if (!wait_for_completion_timeout(&hi3670_lpm_done,
 					 msecs_to_jiffies(HI3670_LPM_ACK_TIMEOUT_MS))) {
 		dev_err(reg->dev, "LPM3 command 0x%x timed out\n", cmd[0]);
-		return -ETIMEDOUT;
+		ret = -ETIMEDOUT;
+		goto out;
 	}
 
-	if (!reg->ack_valid || reg->ack_msg[0] != cmd[0] ||
-	    (reg->ack_msg[1] >> 24) != 0) {
+	if (!hi3670_lpm_ack_valid || hi3670_lpm_ack_msg[0] != cmd[0] ||
+	    (hi3670_lpm_ack_msg[1] >> 24) != 0) {
 		dev_err(reg->dev, "LPM3 command 0x%x failed: 0x%x 0x%x\n",
-			cmd[0], reg->ack_msg[0], reg->ack_msg[1]);
-		return -EIO;
+			cmd[0], hi3670_lpm_ack_msg[0], hi3670_lpm_ack_msg[1]);
+		ret = -EIO;
+		goto out;
 	}
 
-	return 0;
+	ret = 0;
+out:
+	mutex_unlock(&hi3670_lpm_mbox_lock);
+	return ret;
 }
 
 static int hi3670_lpm_reg_enable(struct regulator_dev *rdev)
@@ -183,16 +240,10 @@ static int hi3670_lpm_reg_probe(struct platform_device *pdev)
 	 */
 	reg->rdesc.of_match = np->name;
 
-	reg->cl.dev = dev;
-	reg->cl.rx_callback = hi3670_lpm_reg_rx;
-	reg->cl.tx_block = false;
+	ret = hi3670_lpm_mbox_get(dev);
+	if (ret)
+		return ret;
 
-	reg->mbox = mbox_request_channel(&reg->cl, 0);
-	if (IS_ERR(reg->mbox))
-		return dev_err_probe(dev, PTR_ERR(reg->mbox),
-				     "failed to request LPM3 mailbox\n");
-
-	init_completion(&reg->ack);
 	mutex_init(&reg->lock);
 
 	reg->rdesc.name = name;
@@ -207,7 +258,7 @@ static int hi3670_lpm_reg_probe(struct platform_device *pdev)
 	reg->rdev = devm_regulator_register(dev, &reg->rdesc, &config);
 	if (IS_ERR(reg->rdev)) {
 		ret = PTR_ERR(reg->rdev);
-		mbox_free_channel(reg->mbox);
+		hi3670_lpm_mbox_put();
 		return dev_err_probe(dev, ret, "failed to register regulator\n");
 	}
 
@@ -218,9 +269,7 @@ static int hi3670_lpm_reg_probe(struct platform_device *pdev)
 
 static void hi3670_lpm_reg_remove(struct platform_device *pdev)
 {
-	struct hi3670_lpm_reg *reg = platform_get_drvdata(pdev);
-
-	mbox_free_channel(reg->mbox);
+	hi3670_lpm_mbox_put();
 }
 
 static const struct of_device_id hi3670_lpm_reg_of_match[] = {

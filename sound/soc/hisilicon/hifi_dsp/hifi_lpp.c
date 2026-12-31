@@ -10,8 +10,10 @@
 
 #include <linux/init.h>
 #include <linux/module.h>
+#include <linux/hisi/hi64xx/hi64xx_utils.h>
 #include <linux/kernel.h>
 #include <linux/device.h>
+#include <linux/firmware.h>
 #include <linux/mutex.h>
 #include <linux/proc_fs.h>
 #include <linux/kthread.h>
@@ -62,6 +64,14 @@
 #define ASIC_TIMEOUT_LEN_MS 2000
 
 static DEFINE_SEMAPHORE(s_misc_sem, 1);/*lint !e64 !e570 !e651*/
+
+static const struct soundtrigger_mailbox_ops *hifi_st_ops;
+
+void hifi_lpp_register_st_ops(const struct soundtrigger_mailbox_ops *ops)
+{
+	hifi_st_ops = ops;
+}
+EXPORT_SYMBOL_GPL(hifi_lpp_register_st_ops);
 
 LIST_HEAD(recv_sync_work_queue_head);
 LIST_HEAD(recv_proc_work_queue_head);
@@ -1184,18 +1194,25 @@ static int hifi_dsp_soundtrigger_cmd(unsigned long arg)
 		goto error1;
 	}
 
+	if (!hifi_st_ops) {
+		loge("soundtrigger mailbox ops not registered\n");
+		ret = -ENODEV;
+		goto error1;
+	}
+
 	switch (input->msg_type) {
 	case WAKEUP_CHN_MSG_START:
-		output = start_recognition_msg(input->module_id);
+		output = hifi_st_ops->start_recognition_msg(input->module_id);
 		break;
 	case WAKEUP_CHN_MSG_PARAMETER_SET:
-		output = parameter_set_msg(input->module_id, &input->set_param);
+		output = hifi_st_ops->parameter_set_msg(input->module_id,
+							       &input->set_param);
 		break;
 	case WAKEUP_CHN_MSG_PARAMETER_GET:
-		get_handle_msg(&output);
+		hifi_st_ops->get_handle_msg(&output);
 		break;
 	case WAKEUP_CHN_MSG_STOP:
-		output = stop_recognition_msg(input->module_id);
+		output = hifi_st_ops->stop_recognition_msg(input->module_id);
 		break;
 	default:
 		/* do nothing */
@@ -1717,6 +1734,11 @@ static void hifi_misc_proc_init( void )
 	return;
 }
 
+static void hifi_misc_proc_deinit(void)
+{
+	remove_proc_subtree(FILE_PROC_DIRECTORY, NULL);
+}
+
 static int hifi_sr_event(struct notifier_block *this,
 		unsigned long event, void *ptr) {
 	switch (event) {
@@ -1790,6 +1812,182 @@ int hifi_send_msg(unsigned int mailcode, const void *data, unsigned int length)
 }
 EXPORT_SYMBOL(hifi_send_msg);
 
+/*
+ * Diagnostic helper: dump the HiFi firmware boot log ring buffer and shared
+ * flag words to the kernel log.  The firmware writes ASCII log records into
+ * DRV_DSP_UART_TO_MEM; its own log cursor lives in the shared flag area.
+ */
+void hifi_lpp_dump_fw_log(const char *tag)
+{
+	unsigned char *base = s_misc_data.hifi_priv_base_virt;
+
+	if (!hi64xx_debug_log)
+		return;
+	unsigned int *flags;
+	unsigned char *log;
+	unsigned int cur;
+	size_t dump_len = 4096;
+	size_t i = 0;
+	int lines = 0;
+	char line[200];
+	int f;
+
+	if (!base)
+		return;
+
+	flags = (unsigned int *)(base +
+		(HIFI_FLAG_DATA_ADDR - HIFI_UNSEC_BASE_ADDR));
+	log = base + (DRV_DSP_UART_TO_MEM - HIFI_UNSEC_BASE_ADDR) +
+		DRV_DSP_UART_TO_MEM_RESERVE_SIZE;
+	cur = *(unsigned int *)(base +
+		(DRV_DSP_UART_TO_MEM_CUR_ADDR - HIFI_UNSEC_BASE_ADDR));
+
+	pr_info("hifi_lpp[%s]: logcur=0x%x flags:", tag, cur);
+	for (f = 0; f < 16; f++)
+		pr_cont(" %08x", flags[f]);
+	pr_cont("\n");
+
+	for (i = 0; i < dump_len && lines < 40; ) {
+		size_t n = 0;
+
+		while (i < dump_len && (log[i] == '\n' || log[i] == '\r' || log[i] == '\0'))
+			i++;
+		if (i >= dump_len)
+			break;
+
+		while (i < dump_len && log[i] != '\n' && log[i] != '\r' &&
+		       log[i] != '\0' && n < sizeof(line) - 1) {
+			unsigned char c = log[i++];
+
+			line[n++] = (c >= 0x20 && c < 0x7f) ? (char)c : ' ';
+		}
+		line[n] = '\0';
+		while (i < dump_len && (log[i] == '\n' || log[i] == '\r' || log[i] == '\0'))
+			i++;
+		if (n) {
+			pr_info("hifi_fw[%s]: %s\n", tag, line);
+			lines++;
+		}
+	}
+}
+
+/*
+ * Populate the HiFi firmware AP-NV parameter block from the board audio NV
+ * dump generated from the ODM modem/sws XML files.  The vendor HAL does this
+ * through HIFI_MISC_IOCTL_WRITE_PARAMS before downloading firmware; without it
+ * the DSP sees smart_pa_num=0, io_type=0 and selects the wrong playback path.
+ */
+int hifi_lpp_load_nv(void)
+{
+	const struct firmware *fw = NULL;
+	unsigned char *nv;
+	int ret;
+
+	if (!s_misc_data.hifi_priv_base_virt || !s_misc_data.dev)
+		return -ENODEV;
+
+	ret = request_firmware(&fw, "hifi_6403_cor_al00_nv.bin", s_misc_data.dev);
+	if (ret) {
+		pr_err("hifi_lpp: request_firmware(hifi_6403_cor_al00_nv.bin) failed: %d\n", ret);
+		return ret;
+	}
+	if (!fw || fw->size != NVPARAM_TOTAL_SIZE) {
+		pr_err("hifi_lpp: hifi_6403_cor_al00_nv.bin size %zu, expected %u\n",
+		       fw ? fw->size : 0, (unsigned int)NVPARAM_TOTAL_SIZE);
+		if (fw)
+			release_firmware(fw);
+		return -EINVAL;
+	}
+
+	nv = s_misc_data.hifi_priv_base_virt +
+	     (HIFI_AP_NV_DATA_ADDR - HIFI_UNSEC_BASE_ADDR);
+	memcpy(nv, fw->data, NVPARAM_TOTAL_SIZE);
+	release_firmware(fw);
+	pr_info("hifi_lpp: audio NV block loaded (%u bytes)\n",
+		(unsigned int)NVPARAM_TOTAL_SIZE);
+	return 0;
+}
+
+/*
+ * Diagnostic helper used after a playback run: the firmware log ring is large
+ * and the useful PA/PCM/ISR messages are after the early boot records, so dump
+ * the last chunk before the firmware's log cursor instead of the first page.
+ */
+void hifi_lpp_dump_fw_log_tail(const char *tag)
+{
+	unsigned char *base = s_misc_data.hifi_priv_base_virt;
+
+	if (!hi64xx_debug_log)
+		return;
+	unsigned char *log;
+	unsigned int cur;
+	size_t start = 0;
+	size_t end;
+	size_t i;
+	int lines = 0;
+	unsigned int total = 0;
+	unsigned int skipped = 0;
+	unsigned int skip = 0;
+	char line[200];
+
+	if (!base)
+		return;
+
+	log = base + (DRV_DSP_UART_TO_MEM - HIFI_UNSEC_BASE_ADDR) +
+		DRV_DSP_UART_TO_MEM_RESERVE_SIZE;
+	cur = *(unsigned int *)(base +
+		(DRV_DSP_UART_TO_MEM_CUR_ADDR - HIFI_UNSEC_BASE_ADDR));
+	if (cur > DRV_DSP_UART_TO_MEM_SIZE)
+		cur = DRV_DSP_UART_TO_MEM_SIZE;
+	end = cur > DRV_DSP_UART_TO_MEM_RESERVE_SIZE ?
+		cur - DRV_DSP_UART_TO_MEM_RESERVE_SIZE : 0;
+	if (end > 0x6000)
+		start = end - 0x6000;
+
+	pr_info("hifi_lpp_tail[%s]: logcur=0x%x start=0x%zx end=0x%zx\n",
+		tag, cur, start, end);
+
+	/* Count records first so only the newest 160 lines are printed. */
+	for (i = start; i < end; ) {
+		while (i < end && (log[i] == '\n' || log[i] == '\r' || log[i] == '\0'))
+			i++;
+		if (i >= end)
+			break;
+		total++;
+		while (i < end && log[i] != '\n' && log[i] != '\r' && log[i] != '\0')
+			i++;
+	}
+	if (total > 600)
+		skip = total - 600;
+
+	for (i = start; i < end && lines < 600; ) {
+		size_t n = 0;
+
+		while (i < end && (log[i] == '\n' || log[i] == '\r' || log[i] == '\0'))
+			i++;
+		if (i >= end)
+			break;
+		while (i < end && log[i] != '\n' && log[i] != '\r' &&
+		       log[i] != '\0' && n < sizeof(line) - 1) {
+			unsigned char c = log[i++];
+
+			line[n++] = (c >= 0x20 && c < 0x7f) ? (char)c : ' ';
+		}
+		line[n] = '\0';
+		while (i < end && log[i] != '\n' && log[i] != '\r' && log[i] != '\0')
+			i++;
+		while (i < end && (log[i] == '\n' || log[i] == '\r' || log[i] == '\0'))
+			i++;
+		if (n) {
+			skipped++;
+			if (skipped <= skip)
+				continue;
+			pr_info("hifi_fw_tail[%s]: %s\n", tag, line);
+			lines++;
+		}
+	}
+}
+
 
 static void hifi_misc_set_platform_type(struct platform_device *pdev, struct hifi_misc_priv *priv)
 {
@@ -1861,7 +2059,18 @@ static int hifi_misc_probe (struct platform_device *pdev)
 	hifi_om_init(pdev, s_misc_data.hifi_priv_base_virt, s_misc_data.hifi_priv_base_phy);
 
 	//clear nv data region
-	memset(s_misc_data.hifi_priv_base_virt + (HIFI_AP_NV_DATA_ADDR - HIFI_UNSEC_BASE_ADDR), 0, HIFI_AP_NV_DATA_SIZE);/* unsafe_function_ignore: memset */
+	{
+		unsigned char *nv = s_misc_data.hifi_priv_base_virt +
+			(HIFI_AP_NV_DATA_ADDR - HIFI_UNSEC_BASE_ADDR);
+		unsigned int *nv32 = (unsigned int *)nv;
+
+		memset(nv, 0, HIFI_AP_NV_DATA_SIZE);/* unsafe_function_ignore: memset */
+		/* Vendor HAL copy_nv_to_hifi() writes the NVPARAM default guard words
+		 * (head/tail 0x55aa55aa) before the DSP firmware is downloaded.  The
+		 * HiFi firmware validates this guarded NV block at startup. */
+		nv32[0] = 0x55aa55aa;
+		nv32[(NVPARAM_TOTAL_SIZE / sizeof(unsigned int)) - 1] = 0x55aa55aa;
+	}
 	memset(s_misc_data.hifi_priv_base_virt + (PCM_PLAY_BUFF_LOCATION - HIFI_UNSEC_BASE_ADDR), 0, PCM_PLAY_BUFF_SIZE);/* unsafe_function_ignore: memset */
 
 	hifi_misc_proc_init();
@@ -1912,13 +2121,15 @@ static int hifi_misc_probe (struct platform_device *pdev)
 	return OK;
 
 err3:
+err2:
+	DRV_IPCIntDeInit();
+	hifi_misc_proc_deinit();
+
 	if (NULL != s_misc_data.hifi_priv_base_virt) {
 		iounmap(s_misc_data.hifi_priv_base_virt);
 		s_misc_data.hifi_priv_base_virt = NULL;
 	}
 
-
-err2:
 	wake_lock_destroy(&s_misc_data.hifi_misc_wakelock);
 	wake_lock_destroy(&s_misc_data.update_buff_wakelock);
 	mutex_destroy(&s_misc_data.ioctl_mutex);
@@ -1942,6 +2153,8 @@ static void hifi_misc_remove(struct platform_device *pdev)
 	IN_FUNCTION;
 
 	hifi_om_deinit(pdev);
+	DRV_IPCIntDeInit();
+	hifi_misc_proc_deinit();
 
 	if (NULL != s_misc_data.hifi_priv_base_virt) {
 		iounmap(s_misc_data.hifi_priv_base_virt);
@@ -1984,19 +2197,42 @@ static struct platform_driver hifi_misc_driver = {
 	.remove = hifi_misc_remove,
 };
 
-static int __init hifi_misc_init(void)
+int hisi_audio_hifi_misc_init(void)
 {
 	return platform_driver_register(&hifi_misc_driver);
 }
 
-static void __exit hifi_misc_exit(void)
+void hisi_audio_hifi_misc_exit(void)
 {
 	platform_driver_unregister(&hifi_misc_driver);
 }
 
-fs_initcall_sync(hifi_misc_init);
-module_exit(hifi_misc_exit);
+static int __init hi64xx_hifi_mod_init(void)
+{
+	int ret;
+
+	mailbox_set_hifi_loaded_cb(is_hifi_loaded);
+	ret = hisi_audio_hifi_misc_init();
+	if (ret)
+		mailbox_set_hifi_loaded_cb(NULL);
+	return ret;
+}
+
+static void __exit hi64xx_hifi_mod_exit(void)
+{
+	hisi_audio_hifi_misc_exit();
+	mailbox_set_hifi_loaded_cb(NULL);
+}
+
+module_init(hi64xx_hifi_mod_init);
+module_exit(hi64xx_hifi_mod_exit);
 
 MODULE_DESCRIPTION("hifi driver");
 MODULE_LICENSE("GPL");
 
+
+EXPORT_SYMBOL_GPL(hifi_lpp_dump_fw_log);
+EXPORT_SYMBOL_GPL(hifi_lpp_dump_fw_log_tail);
+EXPORT_SYMBOL_GPL(hifi_lpp_load_nv);
+EXPORT_SYMBOL_GPL(hifi_misc_get_platform_type);
+EXPORT_SYMBOL_GPL(sochifi_watchdog_send_event);

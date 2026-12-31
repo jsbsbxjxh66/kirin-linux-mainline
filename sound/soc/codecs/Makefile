@@ -1,8 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0
+ifneq ($(filter y m,$(CONFIG_SND_SOC_HI3660_HI6403)),)
+# Hi6403 codec and its ANC/headset helpers are built as snd-soc-hi6403 by sound/soc/hisilicon/Makefile.
+# by sound/soc/hisilicon/Makefile.
+else
 ccflags-y += -I$(srctree)/sound/soc/codecs/hisi/hs_auto_calib
 obj-$(CONFIG_HI6402_CODEC) += hisi/hs_auto_calib/
 obj-$(CONFIG_SND_SOC_HI6403) += hisi/
 obj-$(CONFIG_ANC_HS_MODULE) += hisi/anc_hs_module/
+endif
 snd-soc-88pm860x-y := 88pm860x-codec.o
 snd-soc-ab8500-codec-y := ab8500-codec.o
 snd-soc-ac97-y := ac97.o

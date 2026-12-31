@@ -163,7 +163,7 @@ static struct platform_driver anc_hs_interface_driver = {
 *  Parameters:   NULL
 *  return value:  0-sucess or others-fail
 **********************************************************/
-static int __init anc_hs_interface_init(void)
+int hisi_audio_anc_hs_interface_init(void)
 {
 	return platform_driver_register(&anc_hs_interface_driver);
 }
@@ -173,15 +173,7 @@ static int __init anc_hs_interface_init(void)
 *  Parameters:   NULL
 *  return value:  NULL
 **********************************************************/
-static void __exit anc_hs_interface_exit(void)
+void hisi_audio_anc_hs_interface_exit(void)
 {
 	platform_driver_unregister(&anc_hs_interface_driver);
 }
-
-/*lint -save -e* */
-device_initcall_sync(anc_hs_interface_init);
-module_exit(anc_hs_interface_exit);
-/*lint -restore*/
-MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("anc hs module driver");
-MODULE_AUTHOR("HUAWEI Inc");

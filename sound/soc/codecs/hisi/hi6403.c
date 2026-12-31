@@ -207,6 +207,41 @@ int hi6403_pll44k1_turn_off(struct snd_soc_component *codec);
 int hi6403_pllmad_turn_on(struct snd_soc_component *codec);
 int hi6403_pllmad_turn_off(struct snd_soc_component *codec);
 
+/*
+ * The PLL/ibias callbacks below are invoked by hi64xx_resmgr_request_reg_access()
+ * from inside hi6403_reg_read()/hi6403_reg_write().  Mainline ASoC already holds
+ * component->io_mutex while calling those codec callbacks, so using
+ * snd_soc_component_read()/write() or hi64xx_update_bits() from the PLL callbacks
+ * deadlocks on the non-recursive io_mutex.  The PLL/ibias registers are in the
+ * non-PLL register range, so their register accesses need neither the PLL
+ * resmgr request nor the outer ASoC io_mutex; invoke the codec callbacks directly.
+ */
+static unsigned int hi6403_pll_read(struct snd_soc_component *codec, unsigned int reg)
+{
+	if (codec && codec->driver && codec->driver->read)
+		return codec->driver->read(codec, reg);
+	return 0;
+}
+
+static int hi6403_pll_write(struct snd_soc_component *codec, unsigned int reg,
+		unsigned int value)
+{
+	if (codec && codec->driver && codec->driver->write)
+		return codec->driver->write(codec, reg, value);
+	return 0;
+}
+
+static int hi6403_pll_update_bits(struct snd_soc_component *codec, unsigned int reg,
+		unsigned int mask, unsigned int value)
+{
+	unsigned int old = hi6403_pll_read(codec, reg);
+	unsigned int new = (old & ~mask) | (value & mask);
+
+	if (old != new)
+		hi6403_pll_write(codec, reg, new);
+	return old != new;
+}
+
 #ifdef CONFIG_BUCKBOOST
 extern int max77813_forced_pwm_enable(int enable);
 #endif
@@ -787,7 +822,8 @@ int hi6403_dp_clk_power_event(struct snd_soc_dapm_widget *w,
 		struct snd_kcontrol *kcontrol, int event)
 {
 	struct snd_soc_component *codec = snd_soc_dapm_to_component(w->dapm);
-	pr_info("%s : power mode event: 0x%x\n", __FUNCTION__, event);
+	if (hi64xx_debug_log)
+		pr_info("%s : power mode event: 0x%x\n", __FUNCTION__, event);
 
 	WARN_ON(NULL == codec);
 
@@ -2830,8 +2866,9 @@ static void hi6403_set_mic_gain_fixed(struct hi6403_platform_data *data)
 	adc1_mux = snd_soc_component_read(data->codec, HI6403_ADC1_MUX_SEL);
 	micpd_reg = snd_soc_component_read(data->codec, HI6403_ANALOG_REG089);
 
-	pr_info("%s : adc0_mux=0x%x, adc1_mux=0x%x, micpd_reg=0x%x \n", __FUNCTION__,
-			adc0_mux, adc1_mux, micpd_reg);
+	if (hi64xx_debug_log)
+		pr_info("%s : adc0_mux=0x%x, adc1_mux=0x%x, micpd_reg=0x%x\n",
+			__FUNCTION__, adc0_mux, adc1_mux, micpd_reg);
 
 	for (type = 0; type < 4; type++) {
 		if ((adc0_mux & 0xf) == 0x8) {
@@ -5297,8 +5334,8 @@ bool hi6403_pll48k_check(struct snd_soc_component *codec)
 	udelay(200);
 
 	/* check pll48k lock state */
-	while (!((snd_soc_component_read(codec, HI6403_PLL_STATUS_REG) & (0x1<<HI6403_PLL48K_LOCK_BIT))
-		&& (snd_soc_component_read(codec, HI64xx_VERSION_REG) == HI6403_VERSION_VALUE))) {
+	while (!((hi6403_pll_read(codec, HI6403_PLL_STATUS_REG) & (0x1<<HI6403_PLL48K_LOCK_BIT))
+		&& (hi6403_pll_read(codec, HI64xx_VERSION_REG) == HI6403_VERSION_VALUE))) {
 		udelay(200);
 
 		if (++i == 5) {
@@ -5306,23 +5343,25 @@ bool hi6403_pll48k_check(struct snd_soc_component *codec)
 			return false;
 		}
 	}
-	regval[0] = snd_soc_component_read(codec, HI6403_PLL_STATUS_REG);
+	regval[0] = hi6403_pll_read(codec, HI6403_PLL_STATUS_REG);
 	mclk_value[0] = get_pmu_mclk_val(priv->board_config.pmu_mclk_addr);
-	regval[1] = snd_soc_component_read(codec, HI64xx_VERSION_REG);
+	regval[1] = hi6403_pll_read(codec, HI64xx_VERSION_REG);
 	mclk_value[1] = get_pmu_mclk_val(priv->board_config.pmu_mclk_addr);
-	regval[2] = snd_soc_component_read(codec, HI64XX_CHIP_ID_REG0);
+	regval[2] = hi6403_pll_read(codec, HI64XX_CHIP_ID_REG0);
 	mclk_value[2] = get_pmu_mclk_val(priv->board_config.pmu_mclk_addr);
-	regval[3] = snd_soc_component_read(codec, HI64XX_CHIP_ID_REG1);
+	regval[3] = hi6403_pll_read(codec, HI64XX_CHIP_ID_REG1);
 	mclk_value[3] = get_pmu_mclk_val(priv->board_config.pmu_mclk_addr);
-	regval[4] = snd_soc_component_read(codec, HI64XX_CHIP_ID_REG2);
+	regval[4] = hi6403_pll_read(codec, HI64XX_CHIP_ID_REG2);
 	mclk_value[4] = get_pmu_mclk_val(priv->board_config.pmu_mclk_addr);
-	regval[5] = snd_soc_component_read(codec, HI64XX_CHIP_ID_REG3);
+	regval[5] = hi6403_pll_read(codec, HI64XX_CHIP_ID_REG3);
 
-	pr_info("%s: check time is %d, pllstate:0x%x, version:0x%x, chipid0:0x%x, chipid1:0x%x, chipid2:0x%x, chipid3:0x%x\n",
-		__FUNCTION__, i, regval[0], regval[1], regval[2], regval[3], regval[4], regval[5]);
-	pr_info("%s: read mclk offset: 0x%x(1: enable), before version:0x%x, before chipid0-3: 0x%x, 0x%x, 0x%x, 0x%x\n",
-		__FUNCTION__, priv->board_config.pmu_mclk_addr, mclk_value[0], mclk_value[1],
-		mclk_value[2], mclk_value[3], mclk_value[4]);
+	if (hi64xx_debug_log) {
+		pr_info("%s: check time is %d, pllstate:0x%x, version:0x%x, chipid0:0x%x, chipid1:0x%x, chipid2:0x%x, chipid3:0x%x\n",
+			__FUNCTION__, i, regval[0], regval[1], regval[2], regval[3], regval[4], regval[5]);
+		pr_info("%s: read mclk offset: 0x%x(1: enable), before version:0x%x, before chipid0-3: 0x%x, 0x%x, 0x%x, 0x%x\n",
+			__FUNCTION__, priv->board_config.pmu_mclk_addr, mclk_value[0], mclk_value[1],
+			mclk_value[2], mclk_value[3], mclk_value[4]);
+	}
 
 	hi64xx_irq_enable_irq(priv->irqmgr, IRQ_PLL_UNLOCK);
 
@@ -5331,16 +5370,16 @@ bool hi6403_pll48k_check(struct snd_soc_component *codec)
 
 int hi6403_pll48k_turn_on(struct snd_soc_component *codec)
 {
-	hi64xx_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
 					1<<HI6403_MAIN1_PLL_RUN_START_BIT, 1<<HI6403_MAIN1_PLL_RUN_START_BIT);
-	hi64xx_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
 					1<<HI6403_MAIN1_PLL_PD_BIT, 0);
 	udelay(20);
-	hi64xx_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
 					1<<HI6403_MAIN1_PLL_RST_BIT, 1<<HI6403_MAIN1_PLL_RST_BIT);
-	hi64xx_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
 					1<<HI6403_MAIN1_ISO_18_BIT, 1<<HI6403_MAIN1_ISO_18_BIT);
-	hi64xx_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
 					1<<HI6403_MAIN1_ISO_12_BIT, 1<<HI6403_MAIN1_ISO_12_BIT);
 
 	return 0;
@@ -5354,27 +5393,27 @@ int hi6403_pll48k_turn_off(struct snd_soc_component *codec)
 
 	hi64xx_irq_disable_irq(priv->irqmgr, IRQ_PLL_UNLOCK);
 
-	hi64xx_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
 					1<<HI6403_MAIN1_PLL_PD_BIT, 1<<HI6403_MAIN1_PLL_PD_BIT);
-	hi64xx_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
 					1<<HI6403_MAIN1_ISO_18_BIT, 0);
-	hi64xx_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
 					1<<HI6403_MAIN1_ISO_12_BIT, 0);
-	hi64xx_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
 					1<<HI6403_MAIN1_PLL_RST_BIT, 0);
-	hi64xx_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN1_PLL_CFG_REG1,
 					1<<HI6403_MAIN1_PLL_RUN_START_BIT, 0);
 
-	regval[0] = snd_soc_component_read(codec, HI64xx_VERSION_REG);
-	regval[1] = snd_soc_component_read(codec, HI64XX_CHIP_ID_REG0);
-	regval[2] = snd_soc_component_read(codec, HI64XX_CHIP_ID_REG1);
-	regval[3] = snd_soc_component_read(codec, HI64XX_CHIP_ID_REG2);
-	regval[4] = snd_soc_component_read(codec, HI64XX_CHIP_ID_REG3);
+	regval[0] = hi6403_pll_read(codec, HI64xx_VERSION_REG);
+	regval[1] = hi6403_pll_read(codec, HI64XX_CHIP_ID_REG0);
+	regval[2] = hi6403_pll_read(codec, HI64XX_CHIP_ID_REG1);
+	regval[3] = hi6403_pll_read(codec, HI64XX_CHIP_ID_REG2);
+	regval[4] = hi6403_pll_read(codec, HI64XX_CHIP_ID_REG3);
 	pr_info("48k off, version:0x%x, chipid0:0x%x, chipid1:0x%x, chipid2:0x%x, chipid3:0x%x\n",
 		regval[0], regval[1], regval[2], regval[3], regval[4]);
 
 	/* clear pll unlock state enable */
-	hi64xx_update_bits(codec, HI6403_PLL_LOCK_CFG_REG,
+	hi6403_pll_update_bits(codec, HI6403_PLL_LOCK_CFG_REG,
 					1<<HI6403_PLL_LOCK_CLR_BIT, 1<<HI6403_PLL_LOCK_CLR_BIT);
 	return 0;
 }
@@ -5410,7 +5449,7 @@ bool hi6403_pll44k1_check(struct snd_soc_component *codec)
 
 	udelay(200);
 	/* check pll44k1 lock state */
-	while (!(snd_soc_component_read(codec, HI6403_PLL_STATUS_REG) & (0x1<<HI6403_PLL44K1_LOCK_BIT))) {
+	while (!(hi6403_pll_read(codec, HI6403_PLL_STATUS_REG) & (0x1<<HI6403_PLL44K1_LOCK_BIT))) {
 		udelay(200);
 
 		if (++i == 5) {
@@ -5427,16 +5466,16 @@ bool hi6403_pll44k1_check(struct snd_soc_component *codec)
 
 int hi6403_pll44k1_turn_on(struct snd_soc_component *codec)
 {
-	hi64xx_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
 					1<<HI6403_MAIN2_PLL_RUN_START_BIT, 1<<HI6403_MAIN2_PLL_RUN_START_BIT);
-	hi64xx_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
 					1<<HI6403_MAIN2_PLL_PD_BIT, 0);
 	udelay(20);
-	hi64xx_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
 					1<<HI6403_MAIN2_PLL_RST_BIT, 1<<HI6403_MAIN2_PLL_RST_BIT);
-	hi64xx_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
 					1<<HI6403_MAIN2_ISO_18_BIT, 1<<HI6403_MAIN2_ISO_18_BIT);
-	hi64xx_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
 					1<<HI6403_MAIN2_ISO_12_BIT, 1<<HI6403_MAIN2_ISO_12_BIT);
 
 	return 0;
@@ -5449,19 +5488,19 @@ int hi6403_pll44k1_turn_off(struct snd_soc_component *codec)
 
 	hi64xx_irq_disable_irq(priv->irqmgr, IRQ_PLL44K1_UNLOCK);
 
-	hi64xx_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
 					1<<HI6403_MAIN2_ISO_18_BIT, 0);
-	hi64xx_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
 					1<<HI6403_MAIN2_ISO_12_BIT, 0);
-	hi64xx_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
 					1<<HI6403_MAIN2_PLL_RST_BIT, 0);
-	hi64xx_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
 					1<<HI6403_MAIN2_PLL_PD_BIT, 1<<HI6403_MAIN2_PLL_PD_BIT);
-	hi64xx_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
+	hi6403_pll_update_bits(codec, HI6403_MAIN2_PLL_CFG_REG1,
 					1<<HI6403_MAIN2_PLL_RUN_START_BIT, 0);
 	pr_info("44k1 off \n");
 	/* clear pll unlock state enable */
-	hi64xx_update_bits(codec, HI6403_PLL_LOCK_CFG_REG,
+	hi6403_pll_update_bits(codec, HI6403_PLL_LOCK_CFG_REG,
 					1<<HI6403_PLL_LOCK_CLR_BIT, 1<<HI6403_PLL_LOCK_CLR_BIT);
 	return 0;
 }
@@ -5489,7 +5528,7 @@ bool hi6403_pllmad_check(struct snd_soc_component *codec)
 
 	msleep(5);
 	/* check pllmad lock state */
-	while (!(snd_soc_component_read(codec, HI6403_PLL_STATUS_REG) & (0x1<<HI6403_PLLMAD_LOCK_BIT))) {
+	while (!(hi6403_pll_read(codec, HI6403_PLL_STATUS_REG) & (0x1<<HI6403_PLLMAD_LOCK_BIT))) {
 		msleep(5);
 
 		if (++i == 10) {
@@ -5505,19 +5544,19 @@ bool hi6403_pllmad_check(struct snd_soc_component *codec)
 
 int hi6403_pllmad_turn_on(struct snd_soc_component *codec)
 {
-	hi64xx_update_bits(codec, HI6403_MAD_PLL_CFG_REG9,
+	hi6403_pll_update_bits(codec, HI6403_MAD_PLL_CFG_REG9,
 					1<<HI6403_MAD_PLL_RUN_START_BIT, 1<<HI6403_MAD_PLL_RUN_START_BIT);
-	hi64xx_update_bits(codec, HI6403_MAD_PLL_CFG_REG9,
+	hi6403_pll_update_bits(codec, HI6403_MAD_PLL_CFG_REG9,
 					1<<HI6403_MAD_PLL_PD_BIT, 0);
 	udelay(10);
-	hi64xx_update_bits(codec, HI6403_MAD_PLL_CFG_REG9,
+	hi6403_pll_update_bits(codec, HI6403_MAD_PLL_CFG_REG9,
 					1<<HI6403_MAD_PLL_RST_BIT, 1<<HI6403_MAD_PLL_RST_BIT);
-	hi64xx_update_bits(codec, HI6403_MAD_PLL_CFG_REG6,
+	hi6403_pll_update_bits(codec, HI6403_MAD_PLL_CFG_REG6,
 					1<<HI6403_MAD_PLL_ISO_18_BIT, 1<<HI6403_MAD_PLL_ISO_18_BIT);
-	hi64xx_update_bits(codec, HI6403_12M288_CLK_SEL_REG, 0x2, 0x2);
+	hi6403_pll_update_bits(codec, HI6403_12M288_CLK_SEL_REG, 0x2, 0x2);
 
 	/* adc clk select madpll */
-	hi64xx_update_bits(codec, HI6403_PATH_CLK_SEL_REG, 0xFF, 0xFF);
+	hi6403_pll_update_bits(codec, HI6403_PATH_CLK_SEL_REG, 0xFF, 0xFF);
 
 	return 0;
 }
@@ -5529,18 +5568,18 @@ int hi6403_pllmad_turn_off(struct snd_soc_component *codec)
 	hi64xx_irq_disable_irq(priv->irqmgr, IRQ_PLLMAD_UNLOCK);
 
 	/* adc clk select pll48k */
-	hi64xx_update_bits(codec, HI6403_PATH_CLK_SEL_REG, 0xFF, 0);
-	hi64xx_update_bits(codec, HI6403_12M288_CLK_SEL_REG, 0x2, 0x0);
-	hi64xx_update_bits(codec, HI6403_MAD_PLL_CFG_REG9,
+	hi6403_pll_update_bits(codec, HI6403_PATH_CLK_SEL_REG, 0xFF, 0);
+	hi6403_pll_update_bits(codec, HI6403_12M288_CLK_SEL_REG, 0x2, 0x0);
+	hi6403_pll_update_bits(codec, HI6403_MAD_PLL_CFG_REG9,
 					1<<HI6403_MAD_PLL_PD_BIT, 1<<HI6403_MAD_PLL_PD_BIT);
-	hi64xx_update_bits(codec, HI6403_MAD_PLL_CFG_REG9,
+	hi6403_pll_update_bits(codec, HI6403_MAD_PLL_CFG_REG9,
 					1<<HI6403_MAD_PLL_RST_BIT, 0);
-	hi64xx_update_bits(codec, HI6403_MAD_PLL_CFG_REG6,
+	hi6403_pll_update_bits(codec, HI6403_MAD_PLL_CFG_REG6,
 					1<<HI6403_MAD_PLL_ISO_18_BIT, 0);
-	hi64xx_update_bits(codec, HI6403_MAD_PLL_CFG_REG9,
+	hi6403_pll_update_bits(codec, HI6403_MAD_PLL_CFG_REG9,
 					1<<HI6403_MAD_PLL_RUN_START_BIT, 0);
 	/* clear pll unlock state enable */
-	hi64xx_update_bits(codec, HI6403_PLL_LOCK_CFG_REG,
+	hi6403_pll_update_bits(codec, HI6403_PLL_LOCK_CFG_REG,
 					1<<HI6403_PLL_LOCK_CLR_BIT, 1<<HI6403_PLL_LOCK_CLR_BIT);
 	pr_info("mad off \n");
 	return 0;
@@ -5555,14 +5594,14 @@ int hi6403_enable_micbias(struct snd_soc_component *codec)
 	/* mask btn irqs */
 	hi64xx_irq_mask_btn_irqs(priv->mbhc);
 	/* eco off */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG093, 1<<HI6403_HS_ECO_EN_BIT, 0);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG093, 1<<HI6403_HS_ECO_EN_BIT, 0);
 	pr_info("%s : eco disable \n", __FUNCTION__);
 	/* mbhc cmp on */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG089, 1<<HI6403_MBHD_COMP_PD_BIT, 0);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG089, 1<<HI6403_MBHD_COMP_PD_BIT, 0);
 	/* hsmic chg */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG093, 1<<HI6403_HSMIC_DISCHG_EN_BIT, 0);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG093, 1<<HI6403_HSMIC_DISCHG_EN_BIT, 0);
 	/* hsmic on */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG089, 1<<HI6403_HSMIC_PD_BIT, 0);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG089, 1<<HI6403_HSMIC_PD_BIT, 0);
 	pr_info("%s : hs micbias enable \n", __FUNCTION__);
 	msleep(20);
 	/* unmask btn irqs */
@@ -5579,18 +5618,18 @@ int hi6403_disable_micbias(struct snd_soc_component *codec)
 	/* mask btn irqs */
 	hi64xx_irq_mask_btn_irqs(priv->mbhc);
 	/* hsmic pd */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG089, 1<<HI6403_HSMIC_PD_BIT, 1<<HI6403_HSMIC_PD_BIT);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG089, 1<<HI6403_HSMIC_PD_BIT, 1<<HI6403_HSMIC_PD_BIT);
 	/* hsmic dischg */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG093, 1<<HI6403_HSMIC_DISCHG_EN_BIT, 1<<HI6403_HSMIC_DISCHG_EN_BIT);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG093, 1<<HI6403_HSMIC_DISCHG_EN_BIT, 1<<HI6403_HSMIC_DISCHG_EN_BIT);
 	msleep(15);
 	/* hsmic chg */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG093, 1<<HI6403_HSMIC_DISCHG_EN_BIT, 0);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG093, 1<<HI6403_HSMIC_DISCHG_EN_BIT, 0);
 	pr_info("%s : hs micbias disable \n", __FUNCTION__);
 	/* eco on & eco auto saradc on */
 	/* mbhc cmp off */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG089, 1<<HI6403_MBHD_COMP_PD_BIT, 1<<HI6403_MBHD_COMP_PD_BIT);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG089, 1<<HI6403_MBHD_COMP_PD_BIT, 1<<HI6403_MBHD_COMP_PD_BIT);
 	/* eco on */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG093, 1<<HI6403_HS_ECO_EN_BIT, 1<<HI6403_HS_ECO_EN_BIT);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG093, 1<<HI6403_HS_ECO_EN_BIT, 1<<HI6403_HS_ECO_EN_BIT);
 	pr_info("%s : eco enable \n", __FUNCTION__);
 	msleep(20);
 
@@ -5613,18 +5652,18 @@ void hi6403_hs_high_resistance_enable(struct snd_soc_component *codec, bool enab
 	 * buck1 power on, rcv is using, if set the codec hs high resistance,
 	 * TYPEC analog hs will recognize as 4-pole when reverse plug-in, recognizing error.
 	 **/
-	buck1_poweron = snd_soc_component_read(codec, HI6403_ANALOG_REG129) & 0x1;
+	buck1_poweron = hi6403_pll_read(codec, HI6403_ANALOG_REG129) & 0x1;
 	if (buck1_poweron) {
 		pr_info("%s: buck1 power on, do not set the codec hs high resistance.\n", __FUNCTION__);
 		return;
 	}
 
 	if (enable) {
-		hi64xx_update_bits(codec, HI6403_ANALOG_REG43, 0x3F<<HI6403_HPL_POP_PULL_2_0_BIT, 0);
-		hi64xx_update_bits(codec, HI6403_ANALOG_REG44, 0x3F<<HI6403_HPR_POP_PULL_2_0_BIT, 0);
+		hi6403_pll_update_bits(codec, HI6403_ANALOG_REG43, 0x3F<<HI6403_HPL_POP_PULL_2_0_BIT, 0);
+		hi6403_pll_update_bits(codec, HI6403_ANALOG_REG44, 0x3F<<HI6403_HPR_POP_PULL_2_0_BIT, 0);
 	} else {
-		hi64xx_update_bits(codec, HI6403_ANALOG_REG43, 0x3F<<HI6403_HPL_POP_PULL_2_0_BIT, 0x8<<HI6403_HPL_POP_PULL_2_0_BIT);
-		hi64xx_update_bits(codec, HI6403_ANALOG_REG44, 0x3F<<HI6403_HPR_POP_PULL_2_0_BIT, 0x8<<HI6403_HPR_POP_PULL_2_0_BIT);
+		hi6403_pll_update_bits(codec, HI6403_ANALOG_REG43, 0x3F<<HI6403_HPL_POP_PULL_2_0_BIT, 0x8<<HI6403_HPL_POP_PULL_2_0_BIT);
+		hi6403_pll_update_bits(codec, HI6403_ANALOG_REG44, 0x3F<<HI6403_HPR_POP_PULL_2_0_BIT, 0x8<<HI6403_HPR_POP_PULL_2_0_BIT);
 	}
 
 	return;
@@ -5634,16 +5673,16 @@ void hi6403_hs_high_resistance_enable(struct snd_soc_component *codec, bool enab
 int hi6403_enable_ibias(struct snd_soc_component *codec)
 {
 	/* vref_fast on */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_VREF_FAST_BIT, 1<<HI6403_VREF_FAST_BIT);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_VREF_FAST_BIT, 1<<HI6403_VREF_FAST_BIT);
 	/* vref select 1k */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG0, 0x03<<HI6403_VREFSEL_BIT, 0x03<<HI6403_VREFSEL_BIT);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG0, 0x03<<HI6403_VREFSEL_BIT, 0x03<<HI6403_VREFSEL_BIT);
 	msleep(30);
 	/* vref_fast off */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_VREF_FAST_BIT, 0);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_VREF_FAST_BIT, 0);
 	/* vref select 100k */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG0, 0x03<<HI6403_VREFSEL_BIT, 0x01<<HI6403_VREFSEL_BIT);\
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG0, 0x03<<HI6403_VREFSEL_BIT, 0x01<<HI6403_VREFSEL_BIT);\
 	/* ibias on */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_IBIAS_PD_BIT, 0);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_IBIAS_PD_BIT, 0);
 
 	return 0;
 }
@@ -5651,25 +5690,25 @@ int hi6403_enable_ibias(struct snd_soc_component *codec)
 int hi6403_disable_ibias(struct snd_soc_component *codec)
 {
 	/* ibias off */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_IBIAS_PD_BIT, 1<<HI6403_IBIAS_PD_BIT);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_IBIAS_PD_BIT, 1<<HI6403_IBIAS_PD_BIT);
 	/* vref select pd */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG0, 0x03<<HI6403_VREFSEL_BIT, 0);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG0, 0x03<<HI6403_VREFSEL_BIT, 0);
 	return 0;
 }
 
 int hi6403_enable_ibias_bandgap(struct snd_soc_component *codec)
 {
 	/* vref_fast on */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_VREF_FAST_BIT, 1<<HI6403_VREF_FAST_BIT);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_VREF_FAST_BIT, 1<<HI6403_VREF_FAST_BIT);
 	/* vref select 1k */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG0, 0x03<<HI6403_VREFSEL_BIT, 0x03<<HI6403_VREFSEL_BIT);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG0, 0x03<<HI6403_VREFSEL_BIT, 0x03<<HI6403_VREFSEL_BIT);
 	msleep(10);
 	/* vref_fast off */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_VREF_FAST_BIT, 0);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_VREF_FAST_BIT, 0);
 	/* bandgap select & on */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG0, 0x61, 0x1);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG0, 0x61, 0x1);
 	/* ibias on */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_IBIAS_PD_BIT, 0);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_IBIAS_PD_BIT, 0);
 
 	return 0;
 }
@@ -5677,11 +5716,11 @@ int hi6403_enable_ibias_bandgap(struct snd_soc_component *codec)
 int hi6403_disable_ibias_bandgap(struct snd_soc_component *codec)
 {
 	/* ibias off */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_IBIAS_PD_BIT, 1<<HI6403_IBIAS_PD_BIT);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG0, 1<<HI6403_IBIAS_PD_BIT, 1<<HI6403_IBIAS_PD_BIT);
 	/* vref select pd */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG0, 0x03<<HI6403_VREFSEL_BIT, 0);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG0, 0x03<<HI6403_VREFSEL_BIT, 0);
 	/* res select & off */
-	hi64xx_update_bits(codec, HI6403_ANALOG_REG0, 0x61, 0x60);
+	hi6403_pll_update_bits(codec, HI6403_ANALOG_REG0, 0x61, 0x60);
 
 	return 0;
 }
@@ -6883,6 +6922,8 @@ static irqreturn_t hi6403_pllmad_unlock_handler(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+extern int hi64xx_hifi_kernel_boot(void);
+
 static int hi6403_codec_probe(struct snd_soc_component *codec)
 {
 	int ret = 0;
@@ -6935,6 +6976,7 @@ static int hi6403_codec_probe(struct snd_soc_component *codec)
 	ret = hi6403_hifi_config_init(codec, priv->resmgr, priv->irqmgr, priv->cdc_ctrl->bus_sel);
 	if (0 != ret) {
 		dev_err(codec->dev, "%s: hi6403_hifi_config_init fail. err code is %x .\n", __FUNCTION__, ret);
+		hi6403_hifi_config_deinit();
 		goto misc_init_err_exit;
 	}
 
@@ -6967,8 +7009,12 @@ static int hi6403_codec_probe(struct snd_soc_component *codec)
 	}
 #endif
 
+	ret = hi64xx_hifi_kernel_boot();
+	if (ret)
+		dev_err(codec->dev, "HiFi DSP boot failed (%d)\n", ret);
+
 	dev_info(codec->dev, "%s: OK.\n", __FUNCTION__);
-	return ret;
+	return 0;
 
 vad_init_err_exit:
 	hi64xx_vad_deinit();
@@ -7805,18 +7851,42 @@ static struct platform_driver hi6403_platform_driver = {
 	},
 };
 
-static int __init hi6403_platform_init(void)
+int hisi_audio_codec_init(void)
 {
 	return platform_driver_register(&hi6403_platform_driver);
 }
 
-static void __exit hi6403_platform_exit(void)
+void hisi_audio_codec_exit(void)
 {
 	platform_driver_unregister(&hi6403_platform_driver);
 }
 
-fs_initcall_sync(hi6403_platform_init);
-module_exit(hi6403_platform_exit);
+extern int hisi_audio_anc_hs_interface_init(void);
+extern void hisi_audio_anc_hs_interface_exit(void);
+
+static int __init hi6403_codec_mod_init(void)
+{
+	int ret;
+
+	ret = hisi_audio_anc_hs_interface_init();
+	if (ret)
+		return ret;
+	ret = hisi_audio_codec_init();
+	if (ret) {
+		hisi_audio_anc_hs_interface_exit();
+		return ret;
+	}
+	return 0;
+}
+
+static void __exit hi6403_codec_mod_exit(void)
+{
+	hisi_audio_codec_exit();
+	hisi_audio_anc_hs_interface_exit();
+}
+
+module_init(hi6403_codec_mod_init);
+module_exit(hi6403_codec_mod_exit);
 
 MODULE_DESCRIPTION("ASoC hi6403 codec driver");
 MODULE_AUTHOR("liuyang <liuyang66@hisilicon.com>");

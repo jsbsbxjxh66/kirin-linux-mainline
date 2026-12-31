@@ -26,6 +26,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/pinctrl/consumer.h>
 #include <linux/clk-provider.h>
+#include "hisi_audio_clk.h"
 #include <rdr_hisi_audio_adapter.h>
 
 /*lint -e750 -e730 -e838 -e529 -e438 -e778 -e826 -e774 -e747 -e527 -e456 -e454 -e455*/
@@ -336,7 +337,7 @@ static void hi_cdcssi_remove(struct platform_device *pdev)
 	}
 
 	iounmap(priv->ssi_base);
-	pinctrl_put(priv->pctrl);
+	/* pinctrl was acquired with devm_pinctrl_get(); devres releases it. */
 	clk_disable_unprepare(priv->codec_ssi_clk);
 	if (priv->pm_runtime_support) {
 		pm_runtime_set_suspended(dev);
@@ -369,7 +370,7 @@ static int hi_cdcssi_suspend(struct device *device)
 		}
 	}
 	pr_info("[%s:%d] usage_count:0x%x status:0x%x disable_depth:%d clk:%d \n",__FUNCTION__, __LINE__,
-		atomic_read(&(device->power.usage_count)), device->power.runtime_status, device->power.disable_depth, __clk_get_enable_count(priv->codec_ssi_clk));
+		atomic_read(&(device->power.usage_count)), device->power.runtime_status, device->power.disable_depth, hisi_audio_clk_enable_count(priv->codec_ssi_clk));
 
 	ret = pinctrl_select_state(priv->pctrl, priv->pin_idle);
 	if (ret) {
@@ -412,7 +413,7 @@ static int hi_cdcssi_resume(struct device *device)
 	}
 
 	pr_info("[%s:%d] usage_count:0x%x status:0x%x disable_depth:%d clk:%d \n",__FUNCTION__, __LINE__,
-		atomic_read(&(device->power.usage_count)), device->power.runtime_status, device->power.disable_depth, __clk_get_enable_count(priv->codec_ssi_clk));
+		atomic_read(&(device->power.usage_count)), device->power.runtime_status, device->power.disable_depth, hisi_audio_clk_enable_count(priv->codec_ssi_clk));
 
 	mutex_unlock(&priv->sr_rw_lock);
 
@@ -481,7 +482,7 @@ static struct platform_driver codecssi_driver = {
 	},
 };
 
-static int __init hi_cdcssi_init(void)
+int hisi_audio_hi_cdcssi_init(void)
 {
 	int ret;
 
@@ -493,13 +494,8 @@ static int __init hi_cdcssi_init(void)
 	return ret;
 }
 
-static void __exit hi_cdcssi_exit(void)
+void hisi_audio_hi_cdcssi_exit(void)
 {
 	platform_driver_unregister(&codecssi_driver);
 }
-fs_initcall(hi_cdcssi_init);
-module_exit(hi_cdcssi_exit);
 
-MODULE_DESCRIPTION("hisi codecssi controller");
-MODULE_LICENSE("GPL");
-MODULE_AUTHOR("Hisilicon");

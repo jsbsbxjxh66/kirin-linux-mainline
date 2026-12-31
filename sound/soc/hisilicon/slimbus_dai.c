@@ -157,6 +157,28 @@ static struct platform_driver slimbus_dai_driver = {
 	.probe  = slimbus_dai_module_probe,
 	.remove = slimbus_dai_module_remove,
 };
-module_platform_driver(slimbus_dai_driver);
+int hisi_audio_slimbus_dai_init(void)
+{
+	return platform_driver_register(&slimbus_dai_driver);
+}
 
+void hisi_audio_slimbus_dai_exit(void)
+{
+	platform_driver_unregister(&slimbus_dai_driver);
+}
+
+static int __init hi_slimbus_dai_mod_init(void)
+{
+	return hisi_audio_slimbus_dai_init();
+}
+
+static void __exit hi_slimbus_dai_mod_exit(void)
+{
+	hisi_audio_slimbus_dai_exit();
+}
+
+module_init(hi_slimbus_dai_mod_init);
+module_exit(hi_slimbus_dai_mod_exit);
+
+MODULE_DESCRIPTION("HiSilicon SLIMbus CPU DAI");
 MODULE_LICENSE("GPL");

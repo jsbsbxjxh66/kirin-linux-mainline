@@ -44,7 +44,7 @@ struct rdr_codec_des_s {
 static struct rdr_codec_des_s codec_des;
 
 #define MODID_AP_S_PANIC_AUDIO_CODEC 0x80000029 /* must be same with rdr_hisi_platform.h */
-#define CODEC_ERR_RECORD_FILE "/data/hisi_logs/codecerr_times.log"
+#define CODEC_ERR_RECORD_FILE "/tmp/hisi_logs/codecerr_times.log"
 #define CODEC_ERR_REBOOT_THRESHOLD 3
 
 static unsigned char rdr_audio_get_codec_err_times(void)
@@ -159,6 +159,7 @@ static int irq_handler_thread(void *arg)
 
 	return 0;
 }
+EXPORT_SYMBOL_GPL(rdr_codec_hifi_watchdog_process);
 
 static int dump_thread(void *arg)
 {

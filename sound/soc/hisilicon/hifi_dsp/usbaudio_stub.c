@@ -6,6 +6,7 @@
  * about the USB audio gadget, so answer them with "nothing to report".
  */
 #include <linux/string.h>
+#include <linux/module.h>
 
 #include "usbaudio_ioctl.h"
 
@@ -27,3 +28,5 @@ void usbaudio_ctrl_hifi_reset_inform(void)
 void usbaudio_set_nv_ready(void)
 {
 }
+
+EXPORT_SYMBOL_GPL(usbaudio_ctrl_hifi_reset_inform);

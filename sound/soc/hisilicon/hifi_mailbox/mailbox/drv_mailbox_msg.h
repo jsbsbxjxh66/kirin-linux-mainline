@@ -99,6 +99,8 @@ unsigned int mailbox_read_msg_data(
 	char				*pData,
 	unsigned int		*pSize);
 
+void mailbox_set_hifi_loaded_cb(bool (*cb)(void));
+
 #ifdef __cplusplus
 #if __cplusplus
 }

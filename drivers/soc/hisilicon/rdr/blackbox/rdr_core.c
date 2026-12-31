@@ -175,6 +175,7 @@ void rdr_syserr_process_for_ap(u32 modid, u64 arg1, u64 arg2)
 	BB_PRINT_END();
 	return;
 }
+EXPORT_SYMBOL_GPL(rdr_syserr_process_for_ap);
 
 /*******************************************************************************
 Function:       need_save_mntndump_log

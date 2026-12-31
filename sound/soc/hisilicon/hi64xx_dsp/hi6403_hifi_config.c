@@ -487,6 +487,7 @@ int hi6403_hifi_config_init(struct snd_soc_component *codec,
 	struct hi64xx_dsp_config dsp_config;
 	struct hi64xx_hifi_img_dl_config dl_config;
 	int ret = 0;
+	int soundtrigger_ret = 0;
 
 	if (!codec || !resmgr|| !irqmgr)
 		return -EINVAL;
@@ -547,7 +548,15 @@ int hi6403_hifi_config_init(struct snd_soc_component *codec,
 
 	ret = hi64xx_hifi_misc_init(codec, resmgr, irqmgr, &dsp_config);
 
-	ret += hi64xx_soundtrigger_init(CODEC_HI6403);
+	/* Soundtrigger DMA is a separate optional platform device; when it is
+	 * not instantiated (no DTS node), hi64xx_soundtrigger_init() returns
+	 * -ENOENT.  Do not fail the whole codec probe for that. */
+	soundtrigger_ret = hi64xx_hifi_soundtrigger_init(CODEC_HI6403);
+	if (soundtrigger_ret == -ENOENT) {
+		HI64XX_DSP_WARNING("soundtrigger dma not probed, continue without it.\n");
+	} else {
+		ret += soundtrigger_ret;
+	}
 
 	ret += hi64xx_hifi_img_dl_init(irqmgr, &dl_config);
 
@@ -571,5 +580,3 @@ void hi6403_hifi_config_deinit(void)
 }
 EXPORT_SYMBOL(hi6403_hifi_config_deinit);
 
-MODULE_DESCRIPTION("hi64xx hifi misc driver");
-MODULE_LICENSE("GPL");

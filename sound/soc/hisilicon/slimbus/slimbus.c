@@ -27,6 +27,7 @@
 #include <linux/clk.h>
 #include <linux/pinctrl/consumer.h>
 #include <linux/clk-provider.h>
+#include "hisi_audio_clk.h"
 #include <linux/regulator/consumer.h>
 #include <linux/of.h>
 #include <linux/slab.h>
@@ -2049,7 +2050,7 @@ static int slimbus_suspend(struct device *device)
 	pd->portstate = slimbus_port_state_get(pd->base_addr);
 	pr_info("[%s:%d] portstate:0x%x usage_count:0x%x status:%x, pmuclk:%d aspclk:%d, --\n",__FUNCTION__, __LINE__,
 		pd->portstate, atomic_read(&(device->power.usage_count)), device->power.runtime_status,
-		__clk_get_enable_count(pd->pmu_audio_clk), __clk_get_enable_count(pd->asp_subsys_clk));
+		hisi_audio_clk_enable_count(pd->pmu_audio_clk), hisi_audio_clk_enable_count(pd->asp_subsys_clk));
 
 	if (!pd->portstate) {
 
@@ -2108,7 +2109,7 @@ exit:
 	aspclk = slimbus_asp_state_get(pd->sctrl_base_addr, pd->asp_clk_state_offset);
 	pr_info("[%s:%d] portstate:0x%x asppower:0x%x aspclkstate:0x%x usage_count:0x%x status:%x, pmuclk:%d aspclk:%d, --\n",__FUNCTION__, __LINE__,
 		pd->portstate, asppower, aspclk, atomic_read(&(device->power.usage_count)), device->power.runtime_status,
-		__clk_get_enable_count(pd->pmu_audio_clk), __clk_get_enable_count(pd->asp_subsys_clk));
+		hisi_audio_clk_enable_count(pd->pmu_audio_clk), hisi_audio_clk_enable_count(pd->asp_subsys_clk));
 
 	return ret;
 }
@@ -2130,7 +2131,7 @@ static int slimbus_resume(struct device *device)
 
 	pr_info("[%s:%d] portstate:0x%x asppower:0x%x aspclkstate:0x%x usage_count:0x%x status:%x, pmuclk:%d aspclk:%d, --\n",__FUNCTION__, __LINE__,
 		pd->portstate, asppower, aspclk, atomic_read(&(device->power.usage_count)), device->power.runtime_status,
-		__clk_get_enable_count(pd->pmu_audio_clk), __clk_get_enable_count(pd->asp_subsys_clk));
+		hisi_audio_clk_enable_count(pd->pmu_audio_clk), hisi_audio_clk_enable_count(pd->asp_subsys_clk));
 
 	if (!pd->portstate) {
 		ret = clk_prepare_enable(pd->asp_subsys_clk);
@@ -2199,7 +2200,7 @@ exit:
 	aspclk = slimbus_asp_state_get(pd->sctrl_base_addr, pd->asp_clk_state_offset);
 	pr_info("[%s:%d] portstate:0x%x asppower:0x%x aspclkstate:0x%x usage_count:0x%x status:%x, pmuclk:%d aspclk:%d, --\n",__FUNCTION__, __LINE__,
 		pd->portstate, asppower, aspclk, atomic_read(&(device->power.usage_count)), device->power.runtime_status,
-		__clk_get_enable_count(pd->pmu_audio_clk), __clk_get_enable_count(pd->asp_subsys_clk));
+		hisi_audio_clk_enable_count(pd->pmu_audio_clk), hisi_audio_clk_enable_count(pd->asp_subsys_clk));
 
 	return ret;
 }
@@ -2214,7 +2215,7 @@ void slimbus_pm_debug(void)
 	aspclk = slimbus_asp_state_get(pdata->sctrl_base_addr, pdata->asp_clk_state_offset);
 
 	pr_info("[%s:%d] portstate:0x%x trackstate:0x%x asppower:0x%x aspclkstate:0x%x usage_count:0x%x status:%x clk:%d  ++\n",__FUNCTION__, __LINE__,
-		pdata->portstate, slimbus_trackstate_get(), asppower, aspclk, atomic_read(&(pdata->dev->power.usage_count)), pdata->dev->power.runtime_status, __clk_get_enable_count(pdata->pmu_audio_clk));
+		pdata->portstate, slimbus_trackstate_get(), asppower, aspclk, atomic_read(&(pdata->dev->power.usage_count)), pdata->dev->power.runtime_status, hisi_audio_clk_enable_count(pdata->pmu_audio_clk));
 }
 
 static int slimbus_runtime_suspend(struct device *device)
@@ -2234,7 +2235,7 @@ static int slimbus_runtime_suspend(struct device *device)
 
 	pr_info("[%s:%d] portstate:0x%x trackstate:0x%x usage_count:0x%x status:%x pmuclk:%d aspclk:%d  ++\n",__FUNCTION__, __LINE__,
 		pd->portstate, slimbus_trackstate_get(), atomic_read(&(device->power.usage_count)), device->power.runtime_status,
-		__clk_get_enable_count(pd->pmu_audio_clk), __clk_get_enable_count(pd->asp_subsys_clk));
+		hisi_audio_clk_enable_count(pd->pmu_audio_clk), hisi_audio_clk_enable_count(pd->asp_subsys_clk));
 
 	if (pd->portstate != 0)
 		pr_err("[%s:%d] portstate is nozero:0x%x\n", __FUNCTION__, __LINE__, pd->portstate);
@@ -2258,7 +2259,7 @@ static int slimbus_runtime_suspend(struct device *device)
 	aspclk = slimbus_asp_state_get(pd->sctrl_base_addr, pd->asp_clk_state_offset);
 	pr_info("[%s:%d] portstate:0x%x asppower:0x%x aspclkstate:0x%x usage_count:0x%x status:%x, pmuclk:%d aspclk:%d, --\n",__FUNCTION__, __LINE__,
 		pd->portstate, asppower, aspclk, atomic_read(&(device->power.usage_count)), device->power.runtime_status,
-		__clk_get_enable_count(pd->pmu_audio_clk), __clk_get_enable_count(pd->asp_subsys_clk));
+		hisi_audio_clk_enable_count(pd->pmu_audio_clk), hisi_audio_clk_enable_count(pd->asp_subsys_clk));
 
 	return ret;
 }
@@ -2281,7 +2282,7 @@ static int slimbus_runtime_resume(struct device *device)
 
 	pr_info("[%s:%d] portstate:0x%x asppower:0x%x aspclkstate:0x%x usage_count:0x%x status:%x pmuclk:%d aspclk:%d ++\n",__FUNCTION__, __LINE__,
 		pd->portstate, asppower, aspclk, atomic_read(&(device->power.usage_count)), device->power.runtime_status,
-		__clk_get_enable_count(pd->pmu_audio_clk), __clk_get_enable_count(pd->asp_subsys_clk));
+		hisi_audio_clk_enable_count(pd->pmu_audio_clk), hisi_audio_clk_enable_count(pd->asp_subsys_clk));
 
 	if (pd->portstate != 0)
 		pr_err("[%s:%d] portstate is nozero:0x%x\n", __FUNCTION__, __LINE__, pd->portstate);
@@ -2312,7 +2313,7 @@ exit:
 	aspclk = slimbus_asp_state_get(pd->sctrl_base_addr, pd->asp_clk_state_offset);
 	pr_info("[%s:%d] portstate:0x%x asppower:0x%x aspclkstate:0x%x usage_count:0x%x status:%x, pmuclk:%d aspclk:%d, --\n",__FUNCTION__, __LINE__,
 		pd->portstate, asppower, aspclk, atomic_read(&(device->power.usage_count)), device->power.runtime_status,
-		__clk_get_enable_count(pd->pmu_audio_clk), __clk_get_enable_count(pd->asp_subsys_clk));
+		hisi_audio_clk_enable_count(pd->pmu_audio_clk), hisi_audio_clk_enable_count(pd->asp_subsys_clk));
 
 	return ret;
 }
@@ -2341,7 +2342,7 @@ static struct platform_driver slimbus_driver = {
 	},
 };
 
-static int __init slimbus_init(void)
+int hisi_audio_slimbus_init(void)
 {
 	int ret;
 
@@ -2353,13 +2354,35 @@ static int __init slimbus_init(void)
 	return ret;
 }
 
-static void __exit slimbus_exit(void)
+void hisi_audio_slimbus_exit(void)
 {
 	platform_driver_unregister(&slimbus_driver);
 }
-fs_initcall(slimbus_init);
-module_exit(slimbus_exit);
+
+static int __init hi_slimbus_mod_init(void)
+{
+	return hisi_audio_slimbus_init();
+}
+
+static void __exit hi_slimbus_mod_exit(void)
+{
+	hisi_audio_slimbus_exit();
+}
+
+module_init(hi_slimbus_mod_init);
+module_exit(hi_slimbus_mod_exit);
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("Hisilicon");
+MODULE_DESCRIPTION("HiSilicon SLIMbus controller driver");
 
+
+EXPORT_SYMBOL_GPL(slimbus_bus_configure);
+EXPORT_SYMBOL_GPL(slimbus_debug_get_framer);
+EXPORT_SYMBOL_GPL(slimbus_read_1byte);
+EXPORT_SYMBOL_GPL(slimbus_read_4byte);
+EXPORT_SYMBOL_GPL(slimbus_switch_framer);
+EXPORT_SYMBOL_GPL(slimbus_track_activate);
+EXPORT_SYMBOL_GPL(slimbus_track_deactivate);
+EXPORT_SYMBOL_GPL(slimbus_write_1byte);
+EXPORT_SYMBOL_GPL(slimbus_write_4byte);

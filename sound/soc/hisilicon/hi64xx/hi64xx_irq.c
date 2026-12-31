@@ -497,6 +497,16 @@ static void hi64xx_irq_remove(struct platform_device *pdev)
 	platform_set_drvdata(pdev, NULL);
 }
 
+static int (*hi64xx_hifi_suspend_cb)(void);
+static int (*hi64xx_hifi_resume_cb)(void);
+
+void hi64xx_irq_register_pm_ops(int (*suspend)(void), int (*resume)(void))
+{
+	hi64xx_hifi_suspend_cb = suspend;
+	hi64xx_hifi_resume_cb = resume;
+}
+EXPORT_SYMBOL_GPL(hi64xx_irq_register_pm_ops);
+
 static int hi64xx_irq_suspend(struct platform_device *pdev, pm_message_t state)
 {
 	struct device *dev = &pdev->dev;
@@ -525,7 +535,8 @@ static int hi64xx_irq_suspend(struct platform_device *pdev, pm_message_t state)
 		usleep_range(1000, 2000);
 	}
 
-	ret = hi64xx_hifi_misc_suspend();
+	if (hi64xx_hifi_suspend_cb)
+		ret = hi64xx_hifi_suspend_cb();
 	if (ret) {
 		mutex_unlock(&data->sr_lock);/*lint !e455*/
 		return ret;
@@ -547,7 +558,8 @@ static int hi64xx_irq_resume(struct platform_device *pdev)
 		return -EINVAL;
 	}
 
-	ret = hi64xx_hifi_misc_resume();
+	if (hi64xx_hifi_resume_cb)
+		ret = hi64xx_hifi_resume_cb();
 	if (ret)
 		dev_err(dev, "%s hifi misc resume failed!\n", __FUNCTION__);
 
@@ -568,19 +580,13 @@ static struct platform_driver hi64xx_irq_driver = {
 	.resume		= hi64xx_irq_resume,
 };
 
-static int __init hi64xx_irq_init(void)
+int hisi_audio_hi64xx_irq_init(void)
 {
 	return platform_driver_register(&hi64xx_irq_driver);
 }
 
-static void __exit hi64xx_irq_exit(void)
+void hisi_audio_hi64xx_irq_exit(void)
 {
 	platform_driver_unregister(&hi64xx_irq_driver);
 }
 
-fs_initcall_sync(hi64xx_irq_init);
-module_exit(hi64xx_irq_exit);
-
-MODULE_DESCRIPTION("hi64xx irq controller driver");
-MODULE_AUTHOR("liuyang <liuyang66@hisilicon.com>");
-MODULE_LICENSE("GPL");

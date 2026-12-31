@@ -11,24 +11,44 @@ config SND_SOC_HISILICON_SLIMBUS_DAI
 	tristate "HiSilicon SLIMbus CPU DAI"
 	depends on HISILICON_PLATFORM_SLIMBUS
 	help
-	  Say Y to enable the HiSilicon SLIMbus CPU DAI.
+	  Say Y or M to enable the HiSilicon SLIMbus CPU DAI.
 
 config SND_SOC_PCM_HI6210
 	tristate "HiSilicon Hi6210 HIFI PCM platform"
 	depends on HIFI_MAILBOX
 	depends on HIFI_DSP_ONE_TRACK
+	depends on HI6403_CODEC
+	depends on HI6402_HIFI_MISC
+	depends on HISILICON_PLATFORM_SLIMBUS
+	depends on SND_SOC_TAS2560
 	select SND_HWDEP
 	help
-	  Say Y to enable the HiSilicon HIFI PCM platform used by the
+	  Say Y or M to enable the HiSilicon HIFI PCM platform used by the
 	  Hi3660/Hi6403 sound card.
 
 config SND_SOC_HI3660_HI6403
 	tristate "Hi3660-Hi6403 sound support"
 	depends on SND_SOC_HI6403
-	select SND_SOC_HISILICON_SLIMBUS_DAI
-	select SND_SOC_PCM_HI6210
+	depends on SND_SOC_PCM_HI6210
+	depends on SND_SOC_HISILICON_SLIMBUS_DAI
 	help
-	  Say Y to enable sound support for Hi3660 with the Hi6403 codec.
+	  Say Y or M to enable sound support for Hi3660 with the Hi6403 codec.
+
+config SND_SOC_TAS2560
+	tristate "TI TAS2560 smart amplifier power-up support"
+	depends on I2C
+	help
+	  I2C power-up and tuning register sequence for the TI TAS2560
+	  smart amplifier used with the Hi6403 S4 output.
+
+config SND_SOC_HISI_AUDIO_RDR
+	tristate "HiSilicon HiFi audio RDR/blackbox support"
+	depends on HI6402_HIFI_MISC
+	depends on HIFI_DSP_ONE_TRACK
+	help
+	  Audio blackbox / running data recorder support for the Hi64xx
+	  HiFi DSP and codec.  Optional; the driver logs a warning and
+	  continues if the RDR core is not available.
 
 source "sound/soc/hisilicon/hi64xx/Kconfig"
 source "sound/soc/hisilicon/hi64xx_dsp/Kconfig"

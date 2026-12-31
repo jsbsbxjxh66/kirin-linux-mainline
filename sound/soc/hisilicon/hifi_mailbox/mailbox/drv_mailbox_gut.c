@@ -1092,3 +1092,5 @@ MAILBOX_EXTERN unsigned long mailbox_phy_to_virt(unsigned long  phy_addr)
 }
 
 
+
+EXPORT_SYMBOL_GPL(mailbox_init);

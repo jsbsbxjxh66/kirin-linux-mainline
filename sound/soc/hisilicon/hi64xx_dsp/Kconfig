@@ -1,5 +1,8 @@
 config HI6402_HIFI_MISC
-     tristate "hi6402 hifi misc device support"
-     default n
-     help
-	hi6402 hifi misc driver
+	tristate "Hi64xx HiFi DSP messaging and firmware support"
+	depends on HI6403_CODEC
+	depends on HIFI_DSP_ONE_TRACK
+	depends on HISILICON_PLATFORM_SLIMBUS
+	help
+	  Hi64xx HiFi DSP firmware download, parameter/message interface and
+	  codec/DSP configuration glue.

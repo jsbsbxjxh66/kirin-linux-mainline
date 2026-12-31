@@ -389,17 +389,20 @@
 	};
 
 	/*
-	 * Audio subsystem.  The ASP regulator is a platform power state in
-	 * the vendor tree; mainline controls the same state through the
-	 * sctrl ASP power register, so a fixed always-on regulator is enough
-	 * to satisfy the SLIMbus consumer.
+	 * Audio subsystem (ASP) power rail, controlled by LPM3 over mailbox
+	 * channel 14 exactly like the vendor "ip-regulator-lpm" node:
+	 * enable step 0x00050001, disable step 0x00050101.  SLIMbus depends
+	 * on this rail (slimbus-reg-supply); without it ASP register accesses
+	 * stall because the audio subsystem is still powered down.
 	 */
 	asp: regulator-asp {
-		compatible = "regulator-fixed";
+		compatible = "hisilicon,hi3670-lpm-regulator";
 		regulator-name = "asp";
 		regulator-min-microvolt = <1800000>;
 		regulator-max-microvolt = <1800000>;
-		regulator-always-on;
+		hisilicon,enable-step = <0x00050001 0x00>;
+		hisilicon,disable-step = <0x00050101 0x00>;
+		mboxes = <&mailbox 14>;
 	};
 
 	codec_controller: codec-controller@e82b9000 {
@@ -454,7 +457,7 @@
 				hisilicon,btn_volume_down_min_voltage = <320>;
 				hisilicon,btn_volume_down_max_voltage = <700>;
 				use_stereo_smartpa = <0>;
-				status = "disabled";
+				status = "okay";
 			};
 		};
 	};
@@ -462,6 +465,8 @@
 	codecssi: codecssi@e82b9000 {
 		compatible = "hisilicon,codecssi";
 		reg = <0x0 0xe82b9000 0x0 0x800>;
+		clocks = <&crg_ctrl HI3670_CLK_GATE_CODECSSI>;
+		clock-names = "clk_codecssi";
 		pinctrl-names = "default", "idle";
 		pinctrl-0 = <&codec_ssi_pmx_func &codec_ssi_cfg_func>;
 		pinctrl-1 = <&codec_ssi_pmx_idle &codec_ssi_cfg_idle>;
@@ -1250,6 +1255,62 @@
 		status = "disabled";
 	};
 
+	/*
+	 * Vendor HiIPCV230 IPC controller for the audio HiFi stack, which uses
+	 * the vendor hisi_rproc/hisi_mailbox-dev path.  Only the two HiFi
+	 * channels are described here; the mainline hi3670-mbox node keeps
+	 * the LPM3/stub-clock channels, and the two channel sets are disjoint.
+	 */
+	hisi_ipc: ipc@e896b000 {
+		compatible = "hisilicon,HiIPCV230";
+		reg = <0x0 0xe896b000 0x0 0x1000>;
+		#address-cells = <2>;
+		#size-cells = <2>;
+		interrupt-parent = <&gic>;
+		interrupts = <GIC_SPI 192 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 193 IRQ_TYPE_LEVEL_HIGH>;
+		unlock_key = <0x1acce551>;
+		capability = <8>;
+		hardware_board_type = <0>;
+		mailboxes = <3>;
+		status = "okay";
+
+		/* HIFI -> AP (fast destination mailbox, IRQ GIC_SPI 199) */
+		mailbox-2 {
+			compatible = "HiIPCV230,rx-mailbox-fast";
+			func = <1 0 1>;
+			interrupt-parent = <&gic>;
+			interrupts = <GIC_SPI 199 IRQ_TYPE_LEVEL_HIGH>;
+			src_bit = <4>;
+			des_bit = <0>;
+			index = <2>;
+			used = <1>;
+			timeout = <300>;
+		};
+
+		/* AP -> HIFI (fast source mailbox) */
+		mailbox-18 {
+			compatible = "HiIPCV230,tx-mailbox-fast";
+			func = <1 1 0>;
+			src_bit = <1>;
+			des_bit = <4>;
+			index = <18>;
+			used = <1>;
+			timeout = <300>;
+		};
+
+		/* AP -> HIFI (BSP reset/core-notify mailbox, vendor mailbox-29) */
+		mailbox-29 {
+			compatible = "HiIPCV230,mailbox-comm";
+			func = <1 1 0>;
+			src_bit = <0>;
+			des_bit = <4>;
+			index = <29>;
+			used = <1>;
+			timeout = <300>;
+		};
+	};
+
 };
 
 /* UART0 - debug / GPS */
@@ -1497,6 +1558,21 @@
 	 * binds it without changes.  The board wires no enable GPIOs (the
 	 * bootloader leaves both outputs on), hence regulator-always-on.
 	 */
+	tas2560: speaker@4c {
+		compatible = "ti,tas2560";
+		reg = <0x4c>;
+		reset-gpios = <&gpio16 6 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tas2560_reset_pmx &tas2560_reset_cfg
+			     &tas2560_irq_pmx &tas2560_irq_cfg>;
+		ti,gain = <15>;
+		/* COR-AL00 ODM tas2560_configs.xml: 6Ohm speaker load */
+		ti,load = <6>;
+		ti,iv-type = <4>;
+		ti,ppg;
+		status = "okay";
+	};
+
 	rt4801: regulator@73 {
 		compatible = "richtek,rt4801";
 		reg = <0x73>;
@@ -2152,15 +2228,16 @@
 &stub_clock { status = "okay"; };
 
 /* ---- audio ------------------------------------------------------------ */
-&asp { status = "disabled"; };
-&codec_controller { status = "disabled"; };
-&codecssi { status = "disabled"; };
-&slimbusmisc { status = "disabled"; };
-&slimbus_dai { status = "disabled"; };
-&hifidsp { status = "disabled"; };
-&sochifi_watchdog { status = "disabled"; };
-&sound_hi6403 { status = "disabled"; };
-&hi6210_hifi { status = "disabled"; };
+&asp { status = "okay"; };
+&codec_controller { status = "okay"; };
+&hi6403_codec { status = "okay"; };
+&codecssi { status = "okay"; };
+&slimbusmisc { status = "okay"; };
+&slimbus_dai { status = "okay"; };
+&hifidsp { status = "okay"; };
+&sochifi_watchdog { status = "okay"; };
+&sound_hi6403 { status = "okay"; };
+&hi6210_hifi { status = "okay"; };
 
 /* ---- storage / buses not used ---------------------------------------- */
 &dwmmc1 { status = "disabled"; };	/* SD card */
@@ -2169,7 +2246,7 @@
 &i2c0 { status = "disabled"; };
 &i2c2 { status = "disabled"; };
 &i2c3 { status = "disabled"; };
-&i2c4 { status = "disabled"; };	/* panel bias IC (rt4801): provider off, I2C4 access SErrors */
+&i2c4 { status = "okay"; };	/* TAS2560 smart amplifier on i2c4 @0x4c */
 &i2c6 { status = "disabled"; };
 &dma0 { status = "disabled"; };
 &{/soc/hwspinlock} { status = "disabled"; };
@@ -2216,17 +2293,18 @@
 &{/rdr_ap_adapter} { status = "disabled"; };
 &{/bl31-kernel-shared-memory} { status = "disabled"; };
 /*
- * SPMI/PMIC is needed by the Hi1102 board driver: it requests the PMIC
- * 32 kHz output gate ("clk_pmu32kb", PMIC reg 0x3f bit 0) and the vendor
- * board code treats failure to enable it as fatal.  Keep only the 32k
- * clock child enabled for this bring-up step; unrelated PMIC peripherals
- * stay disabled until tested separately.
+ * SPMI/PMIC is needed by the Hi1102 board driver and the audio stack:
+ * connectivity requests the PMIC 32 kHz output gate ("clk_pmu32kb", PMIC
+ * reg 0x3f bit 0), while codec_controller and SLIMbus request the PMU
+ * audio clock ("clk_pmuaudioclk", PMIC reg 0x3d bit 0).  Keep those two
+ * clock children enabled; unrelated PMIC peripherals stay disabled until
+ * tested separately.
  */
 &spmi { status = "okay"; };
 &pmic_mntn { status = "disabled"; };
 &hi6421v600_coul { status = "disabled"; };
 &pmic_rtc { status = "disabled"; };
-&hi6421v600_clk { status = "disabled"; };
+&hi6421v600_clk { status = "okay"; };
 &{/soc/spmi@fff24000/pmic@0/led-controller} { status = "disabled"; };
 &{/soc/spmi@fff24000/pmic@0/ponkey} { status = "disabled"; };
 /*

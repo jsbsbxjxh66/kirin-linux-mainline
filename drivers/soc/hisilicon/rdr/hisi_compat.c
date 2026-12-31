@@ -92,11 +92,13 @@ long sys_open(const char *filename, int flags, umode_t mode)
 
 	return fd;
 }
+EXPORT_SYMBOL_GPL(sys_open);
 
 int sys_close(unsigned int fd)
 {
 	return close_fd(fd);
 }
+EXPORT_SYMBOL_GPL(sys_close);
 
 long sys_read(unsigned int fd, char *buf, size_t count)
 {
@@ -113,6 +115,7 @@ long sys_read(unsigned int fd, char *buf, size_t count)
 
 	return ret;
 }
+EXPORT_SYMBOL_GPL(sys_read);
 
 long sys_write(unsigned int fd, const char *buf, size_t count)
 {
@@ -129,6 +132,7 @@ long sys_write(unsigned int fd, const char *buf, size_t count)
 
 	return ret;
 }
+EXPORT_SYMBOL_GPL(sys_write);
 
 int sys_mkdir(const char *pathname, umode_t mode)
 {
@@ -144,6 +148,7 @@ int sys_mkdir(const char *pathname, umode_t mode)
 
 	return ret;
 }
+EXPORT_SYMBOL_GPL(sys_mkdir);
 
 void sys_sync(void)
 {
@@ -164,6 +169,7 @@ long sys_unlink(const char *pathname)
 
 	return ret;
 }
+EXPORT_SYMBOL_GPL(sys_unlink);
 
 long sys_lseek(unsigned int fd, long offset, unsigned int whence)
 {
@@ -296,6 +302,7 @@ long sys_access(const char *filename, int mode)
 
 	return ret;
 }
+EXPORT_SYMBOL_GPL(sys_access);
 
 long sys_chown(const char *filename, uid_t user, gid_t group)
 {
@@ -315,6 +322,7 @@ long sys_chown(const char *filename, uid_t user, gid_t group)
 
 	return ret;
 }
+EXPORT_SYMBOL_GPL(sys_chown);
 
 int sys_chmod(const char *filename, umode_t mode)
 {
@@ -334,6 +342,7 @@ int sys_chmod(const char *filename, umode_t mode)
 
 	return ret;
 }
+EXPORT_SYMBOL_GPL(sys_chmod);
 
 long sys_rmdir(const char *pathname)
 {
@@ -349,6 +358,7 @@ long sys_rmdir(const char *pathname)
 
 	return ret;
 }
+EXPORT_SYMBOL_GPL(sys_rmdir);
 
 struct hisi_getdents_ctx {
 	struct dir_context ctx;
@@ -435,6 +445,7 @@ long sys_getdents(unsigned int fd, void *dirent,
 
 	return ret;
 }
+EXPORT_SYMBOL_GPL(sys_getdents);
 
 
 /*
@@ -510,6 +521,7 @@ long sys_rename(const char *oldname, const char *newname)
 
 	return ret;
 }
+EXPORT_SYMBOL_GPL(sys_rename);
 
 /*
  * BLKGETSIZE64 is the only ioctl the vendor uses, and it is implemented as a
@@ -562,6 +574,7 @@ int hisi_vfs_stat(const char *name, struct kstat *stat)
 
 	return error;
 }
+EXPORT_SYMBOL_GPL(hisi_vfs_stat);
 
 int sys_fsync(unsigned int fd)
 {
@@ -576,6 +589,7 @@ int sys_fsync(unsigned int fd)
 
 	return ret;
 }
+EXPORT_SYMBOL_GPL(sys_fsync);
 
 static int blk_flush_one(struct device *dev, void *data)
 {

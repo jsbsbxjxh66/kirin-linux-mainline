@@ -15,6 +15,8 @@
 
 extern int hi64xx_fast_mode_set(unsigned short enable);
 extern int hi64xx_vad_init(struct snd_soc_component *codec, struct hi64xx_irq *irq);
+extern void hi64xx_vad_register_event_ops(void (*input)(unsigned int),
+					  void (*uevent)(unsigned int));
 extern int hi64xx_vad_deinit(void);
 
 #endif

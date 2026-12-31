@@ -89,4 +89,8 @@ extern int hi64xx_irq_disable_irqs(struct hi64xx_irq *irq_data, int irq_num, con
 
 extern void hi64xx_irq_resume_wait(struct hi64xx_irq *irq_data);
 
+/* Optional HiFi DSP suspend/resume hooks, registered by the DSP module. */
+extern void hi64xx_irq_register_pm_ops(int (*suspend)(void),
+				       int (*resume)(void));
+
 #endif /* __HI64XX_IRQ_H__ */

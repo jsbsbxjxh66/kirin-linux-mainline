@@ -20,6 +20,9 @@ struct utils_config {
 
 struct hi64xx_resmgr;
 
+/* Verbose-log switch shared by the split Hi64xx/HiFi modules. */
+extern int hi64xx_debug_log;
+
 int hi64xx_update_bits(struct snd_soc_component *codec, unsigned int reg,
 			unsigned int mask, unsigned int value);
 int hi64xx_utils_init(struct snd_soc_component*, struct hi_cdc_ctrl*,

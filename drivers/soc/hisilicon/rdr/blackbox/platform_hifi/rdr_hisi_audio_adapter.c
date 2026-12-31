@@ -509,6 +509,7 @@ int rdr_audio_write_file(char *name, const char *data, u32 size)
 
 	return ret;
 }
+EXPORT_SYMBOL_GPL(rdr_audio_write_file);
 
 void rdr_audio_dump_log(u32 modid, u32 etype, u64 coreid, 				char *pathname, pfn_cb_dump_done pfn_cb);
 void rdr_audio_dump_log(u32 modid, u32 etype, u64 coreid,
@@ -726,7 +727,9 @@ static int rdr_audio_init_early(void)
 	return ret;
 }
 
-static int __init rdr_audio_init(void)
+static bool rdr_audio_initialized;
+
+int hisi_audio_rdr_init(void)
 {
 	int ret;
 
@@ -753,20 +756,77 @@ static int __init rdr_audio_init(void)
 
 	BB_PRINT_END();
 
+	rdr_audio_initialized = true;
 	return ret;
 }
 
-static void __exit rdr_audio_exit(void)
+void hisi_audio_rdr_exit(void)
 {
+	if (!rdr_audio_initialized)
+		return;
+
 	rdr_audio_soc_exit();
 	rdr_audio_codec_exit();
+	rdr_audio_initialized = false;
 	return;
 }
 
 /*lint -e528 -e753*/
-module_init(rdr_audio_init);
-module_exit(rdr_audio_exit);
+
+extern int hisi_audio_rdr_cma_init(void);
+extern void hisi_audio_rdr_cma_exit(void);
+
+static const struct hi64xx_hifi_rdr_ops hi64xx_rdr_ops = {
+	.parse_hifi_cpuview = parse_hifi_cpuview,
+	.parse_hifi_trace = parse_hifi_trace,
+	.rdr_audio_write_file = rdr_audio_write_file,
+	.rdr_codec_hifi_watchdog_process = rdr_codec_hifi_watchdog_process,
+	.rdr_audio_clear_reboot_times = rdr_audio_clear_reboot_times,
+};
+
+static bool hisi_audio_rdr_mod_inited;
+static bool hisi_audio_rdr_cma_inited;
+
+static int __init hisi_audio_rdr_mod_init(void)
+{
+	int ret;
+
+	hi64xx_hifi_register_rdr_ops(&hi64xx_rdr_ops);
+
+	ret = hisi_audio_rdr_cma_init();
+	if (ret) {
+		pr_warn("hisi-audio-rdr: CMA init failed (%d), continuing without it\n", ret);
+	} else {
+		hisi_audio_rdr_cma_inited = true;
+	}
+
+	ret = hisi_audio_rdr_init();
+	if (ret) {
+		pr_warn("hisi-audio-rdr: RDR init failed (%d), continuing without blackbox\n", ret);
+	} else {
+		hisi_audio_rdr_mod_inited = true;
+	}
+
+	return 0;
+}
+
+static void __exit hisi_audio_rdr_mod_exit(void)
+{
+	hi64xx_hifi_register_rdr_ops(NULL);
+	if (hisi_audio_rdr_mod_inited) {
+		hisi_audio_rdr_exit();
+		hisi_audio_rdr_mod_inited = false;
+	}
+	if (hisi_audio_rdr_cma_inited) {
+		hisi_audio_rdr_cma_exit();
+		hisi_audio_rdr_cma_inited = false;
+	}
+}
+
+module_init(hisi_audio_rdr_mod_init);
+module_exit(hisi_audio_rdr_mod_exit);
 
 MODULE_LICENSE("GPL");
+MODULE_DESCRIPTION("HiSilicon HiFi audio RDR/blackbox support");
 
 

@@ -17,7 +17,6 @@
 #include <hi64xx_algo_interface.h>
 #include <linux/hisi/hi64xx/hi64xx_regs.h>
 #include <linux/hisi/hi64xx/hi64xx_mad.h>
-#include "soundtrigger_event.h"
 
 #define HI6402_DSP_VAD_CMD  (BASE_ADDR_PAGE_CFG + 0x73)
 
@@ -29,6 +28,16 @@ struct hi64xx_vad_platform_data {
 };
 
 static struct hi64xx_vad_platform_data *vad_data = NULL;
+static void (*vad_event_input_cb)(unsigned int);
+static void (*vad_event_uevent_cb)(unsigned int);
+
+void hi64xx_vad_register_event_ops(void (*input)(unsigned int),
+				   void (*uevent)(unsigned int))
+{
+	vad_event_input_cb = input;
+	vad_event_uevent_cb = uevent;
+}
+EXPORT_SYMBOL_GPL(hi64xx_vad_register_event_ops);
 
 static irqreturn_t hi64xx_sound_trigger_handler(int irq, void *data)
 {
@@ -50,11 +59,13 @@ static irqreturn_t hi64xx_sound_trigger_handler(int irq, void *data)
 		__FUNCTION__, soundtrigger_event, vad_data->fast_mode_enable);
 
 	if (0 == vad_data->fast_mode_enable) {
-		hw_soundtrigger_event_input(soundtrigger_event);
-		pr_info("soundtrigger input[%d].\n",soundtrigger_event);
+		if (vad_event_input_cb)
+			vad_event_input_cb(soundtrigger_event);
+		pr_info("soundtrigger input[%d].\n", soundtrigger_event);
 	} else {
-		hw_soundtrigger_event_uevent(soundtrigger_event);
-		pr_info("soundtrigger uevent[%d].\n",soundtrigger_event);
+		if (vad_event_uevent_cb)
+			vad_event_uevent_cb(soundtrigger_event);
+		pr_info("soundtrigger uevent[%d].\n", soundtrigger_event);
 	}
 
 	return IRQ_HANDLED;
@@ -119,5 +130,3 @@ int hi64xx_vad_deinit()
 }
 EXPORT_SYMBOL(hi64xx_vad_deinit);
 
-MODULE_DESCRIPTION("hi64xx_vad driver");
-MODULE_LICENSE("GPL");

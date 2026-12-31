@@ -82,6 +82,19 @@ int parse_hifi_cpuview(char *original_buf, unsigned int original_buf_size,
 int parse_hifi_trace(char *original_data, unsigned int original_data_size,
 	char *parsed_data, unsigned int parsed_data_size, unsigned int core_type);
 
+/* Optional blackbox/RDR callbacks consumed by the HiFi DSP module. */
+struct hi64xx_hifi_rdr_ops {
+	int (*parse_hifi_cpuview)(char *original_buf, unsigned int original_buf_size,
+		char *parsed_buf, unsigned int parsed_buf_size, unsigned int core_type);
+	int (*parse_hifi_trace)(char *original_data, unsigned int original_data_size,
+		char *parsed_data, unsigned int parsed_data_size, unsigned int core_type);
+	int (*rdr_audio_write_file)(char *name, const char *data, u32 size);
+	void (*rdr_codec_hifi_watchdog_process)(void);
+	void (*rdr_audio_clear_reboot_times)(void);
+};
+
+void hi64xx_hifi_register_rdr_ops(const struct hi64xx_hifi_rdr_ops *ops);
+
 #ifdef __cplusplus
 #if __cplusplus
 }

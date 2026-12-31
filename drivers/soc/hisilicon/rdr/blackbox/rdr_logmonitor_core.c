@@ -560,6 +560,7 @@ out:
 not_recursion:
 	return 0;
 }
+EXPORT_SYMBOL_GPL(bbox_chown);
 
 void rdr_print_all_logpath(void);
 void rdr_print_all_logpath(void)

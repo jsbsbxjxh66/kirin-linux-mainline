@@ -16,6 +16,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/interrupt.h>
 #include <linux/time.h>
+#include <linux/timekeeping.h>
 #include <linux/delay.h>
 #include <linux/clk.h>
 #include <linux/kernel.h>
@@ -40,7 +41,22 @@
 
 #include "hifi_lpp.h"
 #include "hisi_pcm_hifi.h"
+#include "hisi_audio_sched.h"
 #include "hisi_snd_log.h"
+#include "slimbus.h"
+#include <linux/hisi/hi64xx/hi64xx_utils.h>
+
+extern int hi64xx_kernel_enable_s4_playback(bool enable);
+extern int hi64xx_kernel_enable_downlink(bool enable);
+extern int hi64xx_kernel_smartpa_stream_open(bool enable);
+extern int hi64xx_kernel_smartpa_prepare(void);
+extern int hi64xx_kernel_hold_pll(bool enable);
+extern int tas2560_power_on(void);
+extern void tas2560_power_off(void);
+extern void hifi_lpp_dump_fw_log_tail(const char *tag);
+static int hisi_pcm_slimbus_start(struct snd_pcm_substream *substream);
+extern void hi_cdcctrl_pm_get(void);
+extern void hi_cdcctrl_pm_put(void);
 
 /*lint -e750 -e785 -e838 -e749 -e747 -e611 -e570 -e647 -e574*/
 
@@ -48,6 +64,17 @@
 
 #define HISI_PCM_HIFI "hi6210-hifi"
 #define HISI_PCM_HIFI_COMPAT "hisilicon,hi6210-hifi"
+
+/*
+ * Kernel playback output routing.  "speaker" drives the Hi6403 S4 port and
+ * the TAS2560 smart amplifier; "earpiece" keeps the S1 downlink clocks and
+ * Slimbus tracks but leaves the DACL/DACSL/EAR DAPM path to the codec mixer
+ * controls (vendor media-earpiece sequence).  Runtime writable so the test
+ * script can switch routes without reloading modules.
+ */
+static char *output_route = "speaker";
+module_param(output_route, charp, 0644);
+MODULE_PARM_DESC(output_route, "Kernel playback route: speaker or earpiece");
 
 /*
  * PLAYBACK SUPPORT FORMATS
@@ -672,7 +699,7 @@ static int pcm_thread_start(struct snd_pcm *pcm, struct hisi_pcm_data *pdata)
 	thread_info->hifi_share_data = thread_share_data;
 
 	/* set highest rt prio */
-	ret = sched_setscheduler(thread_info->pcm_run_thread, SCHED_FIFO, &param);
+	ret = hisi_audio_sched_setscheduler(thread_info->pcm_run_thread, SCHED_FIFO, &param);
 	if (ret)
 		loge("set thread schedule priority failed\n");
 
@@ -1010,7 +1037,7 @@ static int map_hifi_share_buffer(struct snd_pcm_substream *substream)
 
 	buf->addr = g_pcm_dma_buf_config[pcm_device][pcm_mode].pcm_dma_buf_base;
 	buf->bytes = g_pcm_dma_buf_config[pcm_device][pcm_mode].pcm_dma_buf_len;
-	buf->area = ioremap(buf->addr, buf->bytes);
+	buf->area = ioremap_wc(buf->addr, buf->bytes);
 
 	if (!buf->area) {
 		loge("ap-hifi buf area error\n");
@@ -1145,6 +1172,8 @@ static int hisi_pcm_mailbox_send_data(const void *pmsg_body, unsigned int msg_le
 	return (int)ret;
 }
 
+static unsigned int hisi_pcm_dbg_setbuf_cnt;
+
 static int hisi_pcm_notify_set_buf(struct snd_pcm_substream *substream)
 {
 	int ret = 0;
@@ -1202,6 +1231,12 @@ static int hisi_pcm_notify_set_buf(struct snd_pcm_substream *substream)
 	} else {
 		ret = hisi_pcm_mailbox_send_data(&msg_body, sizeof(msg_body), 0);
 	}
+	if (hi64xx_debug_log && hisi_pcm_dbg_setbuf_cnt < 40) {
+		pr_info("hisi_pcm_dbg: setbuf#%u off=%u len=%u ret=%d kern_ns=%lld\n",
+			hisi_pcm_dbg_setbuf_cnt, msg_body.data_addr, msg_body.data_len,
+			ret, ktime_get_boottime_ns());
+		hisi_pcm_dbg_setbuf_cnt++;
+	}
 	if (ret != OK)
 		ret = -EBUSY;
 
@@ -1226,6 +1261,8 @@ static void print_pcm_timeout(unsigned int pre_time, const char *print_type, uns
 		logw("[%d]:%s, delaytime %u.\n", mailbox_get_timestamp(), print_type, delay_time);
 	}
 }
+
+static unsigned int hisi_pcm_dbg_period_cnt;
 
 static enum irq_rt hisi_pcm_notify_recv_isr(const void *usr_para, void *mail_handle, unsigned int mail_len)
 {
@@ -1270,6 +1307,14 @@ static enum irq_rt hisi_pcm_notify_recv_isr(const void *usr_para, void *mail_han
 
 	switch(mail_buf.msg_type) {
 		case HI_CHN_MSG_PCM_PERIOD_ELAPSED:
+			if (hi64xx_debug_log && hisi_pcm_dbg_period_cnt < 40) {
+				pr_info("hisi_pcm_dbg: per#%u dsp_ts=%u now_ts=%d kern_ns=%lld st=%d cur=%u next=%u\n",
+					hisi_pcm_dbg_period_cnt, mail_buf.msg_timestamp,
+					mailbox_get_timestamp(), ktime_get_boottime_ns(),
+					prtd->status, prtd->period_cur,
+					prtd->period_next);
+				hisi_pcm_dbg_period_cnt++;
+			}
 			/* check if elapsed msg is timeout */
 			print_pcm_timeout(mail_buf.msg_timestamp, print_type[0], 10);
 			ret = hisi_pcm_isr_handle(substream);
@@ -1373,6 +1418,12 @@ static int hisi_pcm_notify_hw_params(struct snd_pcm_substream *substream,
 
 	/* send hw_params */
 	ret += hisi_pcm_mailbox_send_data(&hw_params_msg, sizeof(hw_params_msg), 0);
+	if (hi64xx_debug_log)
+		pr_info("hisi_pcm_dbg: open dev=%u mode=%u ch=%u rate=%u fmt=%u psize=%u pcount=%u bytes=%u ret=%d\n",
+			open_msg.pcm_device, open_msg.pcm_mode, open_msg.config.channels,
+			open_msg.config.rate, open_msg.config.format,
+			open_msg.config.period_size, open_msg.config.period_count,
+			params_buffer_bytes(params), ret);
 
 	OUT_FUNCTION;
 
@@ -1552,9 +1603,41 @@ static int hisi_pcm_hw_params(struct snd_soc_component *component,
 	prtd->period_next = 0;
 	spin_unlock(&prtd->lock);
 
+	/* Capture keeps the codec controller awake for the whole stream; the
+	 * earpiece/speaker playback path does the equivalent inside
+	 * hisi_pcm_slimbus_start(). */
+	if (device == PCM_DEVICE_NORMAL &&
+	    substream->stream == SNDRV_PCM_STREAM_CAPTURE) {
+		hi_cdcctrl_pm_get();
+		prtd->capture_pm_held = true;
+	}
+
 	ret = hisi_pcm_notify_hw_params(substream, params);
 	if (ret < 0) {
 		loge("pcm mode %d notify hw_params error\n", substream->stream);
+		if (device != PCM_DEVICE_MMAP) {
+			snd_pcm_lib_free_pages(substream);
+		} else {
+			hisi_pcm_free_mmap_share_buf(substream);
+			unmap_hifi_share_buffer(substream);
+			snd_pcm_set_runtime_buffer(substream, NULL);
+		}
+		if (prtd->capture_pm_held) {
+			hi_cdcctrl_pm_put();
+			prtd->capture_pm_held = false;
+		}
+		return ret;
+	}
+
+	/*
+	 * Vendor HAL does the PLL/DP clock, Slimbus track and IF_OPEN setup
+	 * from process context after PCM HW_PARAMS and before the PCM trigger.
+	 * snd_pcm_trigger() runs under the ALSA stream lock and must not sleep,
+	 * so do it here; the trigger path only checks that setup is active.
+	 */
+	ret = hisi_pcm_slimbus_start(substream);
+	if (ret < 0) {
+		loge("pcm mode %d slim/IF prepare error: %d\n", substream->stream, ret);
 		if (device != PCM_DEVICE_MMAP) {
 			snd_pcm_lib_free_pages(substream);
 		} else {
@@ -1583,6 +1666,11 @@ static int hisi_pcm_hw_free(struct snd_soc_component *component, struct snd_pcm_
 	if (NULL == prtd) {
 		loge("prtd is null\n");
 		return -EINVAL;
+	}
+
+	if (prtd->capture_pm_held) {
+		hi_cdcctrl_pm_put();
+		prtd->capture_pm_held = false;
 	}
 
 	for(i = 0; i < 30 ; i++) {  /* wait for dma ok */
@@ -1639,6 +1727,165 @@ static int hisi_pcm_prepare(struct snd_soc_component *component, struct snd_pcm_
 	return ret;
 }
 
+/*
+ * The vendor audio HAL enables the "media-speaker" mixer path before the
+ * first PCM trigger.  That DAPM path resumes Slimbus runtime PM and activates
+ * the ECREF and AUDIO_PLAY Slimbus tracks, which in turn enables the ASP
+ * subsystem / PMU audio clocks used by the HiFi DSP PCM DMA ISR.  Without
+ * those tracks the DSP still accepts PCM_OPEN/HW_PARAMS/TRIGGER and replies
+ * with PERIOD_ELAPSED, but only at ~1/8 real-time pace because the audio
+ * transfer clock is missing.  Raw ALSA clients (audio_test) do not apply any
+ * mixer path, so mirror the two Slimbus track activations on trigger START.
+ */
+static int hisi_pcm_slimbus_start(struct snd_pcm_substream *substream)
+{
+	struct hisi_pcm_runtime_data *prtd = substream->runtime->private_data;
+	bool earpiece = !strcmp(output_route, "earpiece");
+	int ret;
+
+	if (substream->pcm->device != PCM_DEVICE_NORMAL ||
+	    substream->stream != SNDRV_PCM_STREAM_PLAYBACK)
+		return 0;
+
+	if (prtd->slimbus_tracks_active)
+		return 0;
+
+	/* Keep the codec controller (cdc_mclk) active for the whole stream.
+	 * Vendor DAPM holds this rail; without the explicit hold the codec
+	 * controller runtime-suspends ~250 ms after playback starts and the
+	 * S4 clock domain is torn down under the running DSP. */
+	hi_cdcctrl_pm_get();
+
+	/* Hold PLL_HIGH across smartpa prepare and Slimbus track activation.
+	 * Register accesses only keep the PLL for a 200 ms grace period, and
+	 * the long prep path plus Slimbus resume can outlast it, leaving the
+	 * codec Slimbus framer unclocked and ECREF connect timing out. */
+	ret = hi64xx_kernel_hold_pll(true);
+	if (ret) {
+		loge("codec PLL hold failed: %d\n", ret);
+		hi_cdcctrl_pm_put();
+		return ret;
+	}
+
+	/* Vendor order: codec PLL/DPCLK up before Slimbus track activation.
+	 * Without this the codec does not answer Slimbus messages and the
+	 * ECREF/AUDIO_PLAY track connects time out. */
+	ret = hi64xx_kernel_smartpa_prepare();
+	if (ret) {
+		loge("smartpa prepare failed: %d\n", ret);
+		hi64xx_kernel_hold_pll(false);
+		hi_cdcctrl_pm_put();
+		return ret;
+	}
+
+	/* Vendor PLAY48K event: downlink port rate and S1 PGA clocks must be
+	 * up before the AUDIO_PLAY track is activated. */
+	ret = hi64xx_kernel_enable_downlink(true);
+	if (ret) {
+		loge("codec downlink enable failed: %d\n", ret);
+		hi64xx_kernel_hold_pll(false);
+		hi_cdcctrl_pm_put();
+		return ret;
+	}
+
+	ret = slimbus_track_activate(SLIMBUS_DEVICE_HI6403,
+				     SLIMBUS_TRACK_ECREF, NULL);
+	if (ret) {
+		loge("slimbus ECREF activate failed: %d\n", ret);
+		hi64xx_kernel_enable_downlink(false);
+		hi64xx_kernel_hold_pll(false);
+		hi_cdcctrl_pm_put();
+		return ret < 0 ? ret : -EIO;
+	}
+
+	ret = slimbus_track_activate(SLIMBUS_DEVICE_HI6403,
+				     SLIMBUS_TRACK_AUDIO_PLAY, NULL);
+	if (ret) {
+		loge("slimbus AUDIO_PLAY activate failed: %d\n", ret);
+		if (!slimbus_track_deactivate(SLIMBUS_DEVICE_HI6403,
+					      SLIMBUS_TRACK_ECREF, NULL))
+			logi("slimbus ECREF rolled back\n");
+		hi64xx_kernel_enable_downlink(false);
+		hi64xx_kernel_hold_pll(false);
+		hi_cdcctrl_pm_put();
+		return ret < 0 ? ret : -EIO;
+	}
+
+	if (earpiece) {
+		/* DACL/DACSL/EAR analog path is powered by the codec mixer
+		 * controls (media-earpiece).  No S4 and no smart amplifier. */
+		prtd->earpiece_active = true;
+		prtd->slimbus_tracks_active = true;
+		if (hi64xx_debug_log)
+			logi("earpiece playback: S1 downlink active, codec DAPM route expected\n");
+		return 0;
+	}
+
+	/* Vendor media-speaker DAPM path also powers codec S4 RX/TX */
+	ret = hi64xx_kernel_enable_s4_playback(true);
+	if (ret)
+		logw("codec S4 playback enable failed: %d\n", ret);
+
+	/* Vendor HAL re-opens the SMARTPA scene on every PCM playback, after
+	 * the codec DPCLK/PLL and Slimbus tracks are up.  Doing this once at
+	 * module load leaves the PA/S4 DMA interfaces timed against a stopped
+	 * clock and firmware reports PERIOD_ELAPSED at one eighth real time. */
+	ret = hi64xx_kernel_smartpa_stream_open(true);
+	if (ret) {
+		loge("smartpa stream open failed: %d\n", ret);
+		hi64xx_kernel_enable_s4_playback(false);
+		hi64xx_kernel_enable_downlink(false);
+		slimbus_track_deactivate(SLIMBUS_DEVICE_HI6403,
+					 SLIMBUS_TRACK_AUDIO_PLAY, NULL);
+		slimbus_track_deactivate(SLIMBUS_DEVICE_HI6403,
+					 SLIMBUS_TRACK_ECREF, NULL);
+		hi64xx_kernel_hold_pll(false);
+		hi_cdcctrl_pm_put();
+		return ret;
+	}
+
+	ret = tas2560_power_on();
+	if (ret)
+		logw("TAS2560 power on failed: %d\n", ret);
+
+	prtd->slimbus_tracks_active = true;
+	if (hi64xx_debug_log)
+		logi("slimbus playback tracks active (ECREF + AUDIO_PLAY), smartpa scene open\n");
+	return 0;
+}
+
+static void hisi_pcm_slimbus_stop(struct snd_pcm_substream *substream)
+{
+	struct hisi_pcm_runtime_data *prtd = substream->runtime->private_data;
+	int ret;
+
+	if (!prtd->slimbus_tracks_active)
+		return;
+
+	if (!prtd->earpiece_active) {
+		tas2560_power_off();
+		hi64xx_kernel_smartpa_stream_open(false);
+		hi64xx_kernel_enable_s4_playback(false);
+	}
+	hi64xx_kernel_enable_downlink(false);
+	hifi_lpp_dump_fw_log_tail("stop");
+	prtd->earpiece_active = false;
+
+	ret = slimbus_track_deactivate(SLIMBUS_DEVICE_HI6403,
+				       SLIMBUS_TRACK_ECREF, NULL);
+	if (ret)
+		logw("slimbus ECREF deactivate failed: %d\n", ret);
+
+	ret = slimbus_track_deactivate(SLIMBUS_DEVICE_HI6403,
+				       SLIMBUS_TRACK_AUDIO_PLAY, NULL);
+	if (ret)
+		logw("slimbus AUDIO_PLAY deactivate failed: %d\n", ret);
+
+	hi_cdcctrl_pm_put();
+	hi64xx_kernel_hold_pll(false);
+	prtd->slimbus_tracks_active = false;
+}
+
 static int hisi_pcm_trigger(struct snd_soc_component *component, struct snd_pcm_substream *substream, int cmd)
 {
 	int ret = 0;
@@ -1662,9 +1909,17 @@ static int hisi_pcm_trigger(struct snd_soc_component *component, struct snd_pcm_
 	case SNDRV_PCM_TRIGGER_START:
 	case SNDRV_PCM_TRIGGER_RESUME:
 	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
+		if (device == PCM_DEVICE_NORMAL &&
+		    substream->stream == SNDRV_PCM_STREAM_PLAYBACK &&
+		    !prtd->slimbus_tracks_active) {
+			loge("playback setup not active, refuse trigger\n");
+			ret = -EIO;
+			break;
+		}
 		ret = hisi_pcm_notify_trigger(cmd, substream);
 		if (ret < 0) {
 			loge("trigger %d failed, ret : %d\n", cmd, ret);
+			hisi_pcm_slimbus_stop(substream);
 		} else {
 			spin_lock(&prtd->lock);
 			prtd->status = STATUS_RUNNING;
@@ -1684,6 +1939,10 @@ static int hisi_pcm_trigger(struct snd_soc_component *component, struct snd_pcm_
 		if (ret < 0) {
 			loge("hisi_pcm_notify_pcm_trigger ret : %d\n", ret);
 		}
+
+		if (device == PCM_DEVICE_NORMAL &&
+		    substream->stream == SNDRV_PCM_STREAM_CAPTURE)
+			hifi_lpp_dump_fw_log_tail("capture_stop");
 
 		if (device == PCM_DEVICE_MMAP) {
 			mmap_buf = prtd->mmap_buf;
@@ -1816,6 +2075,13 @@ static int hisi_pcm_close(struct snd_soc_component *component, struct snd_pcm_su
 	if (ret)
 		loge("pcm notify hifi close fail, ret %d\n", ret);
 
+	/*
+	 * Keep the Slimbus playback tracks (and therefore the ASP/PMU audio
+	 * clocks) alive until the stream is closed; the firmware may still be
+	 * servicing the stop notification after PCM_TRIGGER_STOP.
+	 */
+	hisi_pcm_slimbus_stop(substream);
+
 	if (device == PCM_DEVICE_MMAP) {
 		hisi_pcm_free_mmap_share_buf(substream);
 		unmap_hifi_share_buffer(substream);
@@ -1872,7 +2138,8 @@ static int preallocate_dma_buffer(struct snd_pcm *pcm, int stream)
 	buf->private_data = NULL;
 	buf->addr = g_pcm_dma_buf_config[pcm->device][stream].pcm_dma_buf_base;
 	buf->bytes = g_pcm_dma_buf_config[pcm->device][stream].pcm_dma_buf_len;
-	buf->area = ioremap(buf->addr, buf->bytes);
+	/* Normal non-cacheable mapping: CPU memset uses DC ZVA, which faults on Device memory */
+	buf->area = ioremap_wc(buf->addr, buf->bytes);
 
 	if (!buf->area) {
 		loge("dma buf area error\n");
@@ -2074,21 +2341,33 @@ static struct platform_driver hisi_pcm_platform_driver = {
 	.remove = hisi_pcm_platform_remove,
 };
 
-static int __init hisi_pcm_init(void)
+int hisi_audio_pcm_init(void)
 {
 	IN_FUNCTION;
 	return platform_driver_register(&hisi_pcm_platform_driver);
 }
-module_init(hisi_pcm_init);
 
-static void __exit hisi_pcm_exit(void)
+void hisi_audio_pcm_exit(void)
 {
 	platform_driver_unregister(&hisi_pcm_platform_driver);
 }
-module_exit(hisi_pcm_exit);
+
+static int __init hi6210_pcm_mod_init(void)
+{
+	return hisi_audio_pcm_init();
+}
+
+static void __exit hi6210_pcm_mod_exit(void)
+{
+	hisi_audio_pcm_exit();
+}
+
+module_init(hi6210_pcm_mod_init);
+module_exit(hi6210_pcm_mod_exit);
 
 MODULE_AUTHOR("S00212991");
 MODULE_DESCRIPTION("HISI HIFI platform driver");
 MODULE_LICENSE("GPL");
 MODULE_ALIAS("platform:hifi");
+MODULE_IMPORT_NS("DMA_BUF");
 

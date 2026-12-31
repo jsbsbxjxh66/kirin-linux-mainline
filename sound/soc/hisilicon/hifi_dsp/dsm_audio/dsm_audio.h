@@ -18,10 +18,17 @@ enum audio_device_type {
 	AUDIO_DEVICE_MAX
 };
 
-int audio_dsm_report_num(enum audio_device_type device_type, int error_no,
-			 unsigned int mesg_no);
-int audio_dsm_report_info(enum audio_device_type device_type, int error_no,
-			  char *fmt, ...);
+static inline int audio_dsm_report_num(enum audio_device_type device_type,
+				       int error_no, unsigned int mesg_no)
+{
+	return 0;
+}
+
+static inline int audio_dsm_report_info(enum audio_device_type device_type,
+					int error_no, char *fmt, ...)
+{
+	return 0;
+}
 
 #define DSM_AUDIO_NAME			"dsm_audio_info"
 

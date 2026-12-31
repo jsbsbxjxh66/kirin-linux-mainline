@@ -524,18 +524,15 @@ static struct platform_driver asp_dma_driver = {
 	.remove 	= asp_dma_remove,
 };
 
-static int __init asp_dma_init(void)
+int hisi_audio_asp_dma_init(void)
 {
 	return platform_driver_register(&asp_dma_driver);
 }
-module_init(asp_dma_init);
 
-static void __exit asp_dma_exit(void)
+void hisi_audio_asp_dma_exit(void)
 {
 	platform_driver_unregister(&asp_dma_driver);
 }
-module_exit(asp_dma_exit);
 
-MODULE_AUTHOR("LiuJinHong <liujinhong@hisilicon.com>");
-MODULE_DESCRIPTION("Hisilicon (R) ASP DMA Driver");
-MODULE_LICENSE("GPL");
+
+EXPORT_SYMBOL_GPL(_dmac_reg_read);

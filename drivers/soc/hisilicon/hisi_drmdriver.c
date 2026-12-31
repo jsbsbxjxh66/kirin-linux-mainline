@@ -44,6 +44,7 @@ noinline s32 atfd_hisi_service_access_register_smc(u64 _main_fun_id,
 
 	return (s32)main_fun_id;
 }
+EXPORT_SYMBOL_GPL(atfd_hisi_service_access_register_smc);
 
 static ATFD_DATA g_atfd_config;
 void configure_master_security(u32 is_security, s32 master_id)

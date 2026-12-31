@@ -1,3 +1,4 @@
+#include <linux/module.h>
 
 
 /*****************************************************************************
@@ -56,3 +57,7 @@ unsigned int DRV_MAILBOX_READMAILDATA(
 }
 
 
+
+EXPORT_SYMBOL_GPL(DRV_MAILBOX_READMAILDATA);
+EXPORT_SYMBOL_GPL(DRV_MAILBOX_REGISTERRECVFUNC);
+EXPORT_SYMBOL_GPL(DRV_MAILBOX_SENDMAIL);

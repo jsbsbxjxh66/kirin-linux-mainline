@@ -102,6 +102,7 @@ typedef struct tagIPC_DEBUG_E {
 } IPC_DEBUG_E;
 
 BSP_S32 DRV_IPCIntInit(void);
+void DRV_IPCIntDeInit(void);
 
 BSP_S32 IPC_IntEnable (IPC_INT_LEV_E ulLvl);
 

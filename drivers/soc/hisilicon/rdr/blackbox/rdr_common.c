@@ -93,6 +93,7 @@ out:
 	sys_close((unsigned int)fd);
 	return dump_flag;
 }
+EXPORT_SYMBOL_GPL(bbox_check_edition);
 #define TIMELEN 8
 #define DATELEN 11
 extern int get_kernel_build_time(char* blddt, int dtlen, char* bldtm, int tmlen);

@@ -36,6 +36,7 @@
 #include <linux/syscalls.h>
 #include <linux/firmware.h>
 #include <linux/errno.h>
+#include <linux/unaligned.h>
 #include <linux/proc_fs.h>
 #include <linux/kthread.h>
 #include <linux/vmalloc.h>
@@ -46,6 +47,7 @@
 #include <asm/uaccess.h>
 
 #include <linux/hisi/hi64xx/hi64xx_dsp_regs.h>
+#include <linux/hisi/hi64xx/hi6403_regs.h>
 #include <linux/hisi/hi64xx/hi64xx_vad.h>
 #include <linux/hisi/hi64xx/hi64xx_utils.h>
 #include <linux/hisi/hi64xx_hifi_misc.h>
@@ -117,6 +119,81 @@ void hi64xx_watchdog_send_event(void);
 unsigned long hi64xx_dsp_debug_level = 3;
 
 static void hi64xx_hifi_dump_no_path(void);
+
+static const struct hi64xx_soundtrigger_ops *hi64xx_st_ops;
+static int hi64xx_st_pending_type = -1;
+
+void hi64xx_hifi_register_soundtrigger_ops(const struct hi64xx_soundtrigger_ops *ops)
+{
+	hi64xx_st_ops = ops;
+	if (ops && ops->init && hi64xx_st_pending_type >= 0) {
+		ops->init(hi64xx_st_pending_type);
+		hi64xx_st_pending_type = -1;
+	}
+}
+EXPORT_SYMBOL_GPL(hi64xx_hifi_register_soundtrigger_ops);
+
+int hi64xx_hifi_soundtrigger_init(enum codec_hifi_type type)
+{
+	if (hi64xx_st_ops && hi64xx_st_ops->init)
+		return hi64xx_st_ops->init(type);
+
+	hi64xx_st_pending_type = (int)type;
+	return -ENOENT;
+}
+
+void hi64xx_hifi_soundtrigger_close(void)
+{
+	if (hi64xx_st_ops && hi64xx_st_ops->close)
+		hi64xx_st_ops->close();
+}
+
+static const struct hi64xx_hifi_rdr_ops *hi64xx_rdr_ops;
+
+void hi64xx_hifi_register_rdr_ops(const struct hi64xx_hifi_rdr_ops *ops)
+{
+	hi64xx_rdr_ops = ops;
+}
+EXPORT_SYMBOL_GPL(hi64xx_hifi_register_rdr_ops);
+
+static int hi64xx_rdr_parse_trace(char *orig, unsigned int orig_size,
+				  char *parsed, unsigned int parsed_size,
+				  unsigned int core_type)
+{
+	if (hi64xx_rdr_ops && hi64xx_rdr_ops->parse_hifi_trace)
+		return hi64xx_rdr_ops->parse_hifi_trace(orig, orig_size, parsed,
+							 parsed_size, core_type);
+	return -ENODEV;
+}
+
+static int hi64xx_rdr_parse_cpuview(char *orig, unsigned int orig_size,
+				    char *parsed, unsigned int parsed_size,
+				    unsigned int core_type)
+{
+	if (hi64xx_rdr_ops && hi64xx_rdr_ops->parse_hifi_cpuview)
+		return hi64xx_rdr_ops->parse_hifi_cpuview(orig, orig_size, parsed,
+							   parsed_size, core_type);
+	return -ENODEV;
+}
+
+static int hi64xx_rdr_write_file(char *name, const char *data, u32 size)
+{
+	if (hi64xx_rdr_ops && hi64xx_rdr_ops->rdr_audio_write_file)
+		return hi64xx_rdr_ops->rdr_audio_write_file(name, data, size);
+	return -ENODEV;
+}
+
+static void hi64xx_rdr_watchdog_process(void)
+{
+	if (hi64xx_rdr_ops && hi64xx_rdr_ops->rdr_codec_hifi_watchdog_process)
+		hi64xx_rdr_ops->rdr_codec_hifi_watchdog_process();
+}
+
+static void hi64xx_rdr_clear_reboot_times(void)
+{
+	if (hi64xx_rdr_ops && hi64xx_rdr_ops->rdr_audio_clear_reboot_times)
+		hi64xx_rdr_ops->rdr_audio_clear_reboot_times();
+}
 
 struct reg_rw_struct {
 	unsigned int	reg;
@@ -206,12 +283,15 @@ static void hi64xx_stop_dspif_hook(void)
 
 void hi64xx_hifi_write_reg(unsigned int reg, unsigned int val)
 {
-	(void)snd_soc_component_write(dsp_priv->codec, reg, val);
+	if (dsp_priv->codec && dsp_priv->codec->driver && dsp_priv->codec->driver->write)
+		(void)dsp_priv->codec->driver->write(dsp_priv->codec, reg, val);
 }
 
 unsigned int hi64xx_hifi_read_reg(unsigned int reg)
 {
-	return snd_soc_component_read(dsp_priv->codec, reg);
+	if (dsp_priv->codec && dsp_priv->codec->driver && dsp_priv->codec->driver->read)
+		return dsp_priv->codec->driver->read(dsp_priv->codec, reg);
+	return 0;
 }
 
 void hi64xx_hifi_reg_set_bit(unsigned int reg, unsigned int offset)
@@ -787,9 +867,9 @@ static void hi64xx_watchdog_process(void)
 		hi64xx_hifi_om_hook_stop();
 
 	/* stop soundtrigger asp dma */
-	hi64xx_soundtrigger_dma_close();
+	hi64xx_hifi_soundtrigger_close();
 
-	rdr_codec_hifi_watchdog_process();
+	hi64xx_rdr_watchdog_process();
 }
 
 static int hi64xx_check_sync_write_status(void)
@@ -1584,20 +1664,30 @@ static void hi64xx_msg_proc_work(struct work_struct *work)
 	/* |~~~~4 byte~~~|~124 byte~| */
 
 	if (dsp_priv->dsp_config.rev_msg_addr) {
-		hi64xx_request_low_pll_resource(LOW_FREQ_SCENE_MSG_PROC);
+		/*
+		 * Do not take the low-PLL scene here: hi64xx_sync_write() already
+		 * holds state_mutex while waiting for the firmware's msg-cnf, and
+		 * the firmware waits for this content message to be consumed first.
+		 * Requesting the low-PLL scene would call hi64xx_dsp_run() and
+		 * deadlock on state_mutex.  The DSP is already awake (it raised the
+		 * message IRQ); only keep the codec clock domain alive for the
+		 * register accesses, acknowledge the message immediately, and then
+		 * process the local copy.
+		 */
+		hi64xx_resmgr_pm_get_clk();
 
 		hi64xx_read(dsp_priv->dsp_config.rev_msg_addr, rev_msg, MAX_MSG_SIZE);
 
 		if (HI64XX_DSP_TO_AP_MSG_ACTIVE != *(unsigned int *)rev_msg) {
 			HI64XX_DSP_ERROR("msg proc status err:0x%x\n", *(unsigned int *)rev_msg);
-			hi64xx_release_low_pll_resource(LOW_FREQ_SCENE_MSG_PROC);
+			hi64xx_resmgr_pm_put_clk();
 			return;
 		}
 
-		dsp_to_ap_msg_proc(rev_msg);
 		hi64xx_hifi_write_reg(dsp_priv->dsp_config.rev_msg_addr, HI64XX_DSP_TO_AP_MSG_DEACTIVE);
+		hi64xx_resmgr_pm_put_clk();
 
-		hi64xx_release_low_pll_resource(LOW_FREQ_SCENE_MSG_PROC);
+		dsp_to_ap_msg_proc(rev_msg);
 	}
 
 	return;
@@ -2313,7 +2403,7 @@ static int hi64xx_func_fw_download(struct krn_param_io_buf *param)
 		}
 	} else {
 		reload_retry_count = 0;
-		rdr_audio_clear_reboot_times();
+		hi64xx_rdr_clear_reboot_times();
 	}
 
 	msleep(1);
@@ -2330,6 +2420,577 @@ static int hi64xx_func_fw_download(struct krn_param_io_buf *param)
 	return ret;
 }
 
+
+/*
+ * Kernel-side bring-up helper replacing the temporary userspace hifi_load tool.
+ * Called once after the sound card has been registered:
+ *   1. download the HiFi DSP firmware (same path as ID_AP_IMGAE_DOWNLOAD)
+ *   2. open a DSP scene so hi64xx_dsp_run() re-enables the DSP clocks/runstall
+ *      (vendor HAL normally does this via /dev/hi6402_hifi_misc before playback)
+ */
+static int hi64xx_kernel_download_fw(const char *fw_name)
+{
+	FW_DOWNLOAD_STRU req;
+	struct krn_param_io_buf param;
+	int result = 0;
+
+	if (!fw_name || strlen(fw_name) >= sizeof(req.chwname))
+		return -EINVAL;
+
+	memset(&req, 0, sizeof(req));
+	req.uhwMsgId = ID_AP_IMGAE_DOWNLOAD;
+	strscpy(req.chwname, fw_name, sizeof(req.chwname));
+
+	memset(&param, 0, sizeof(param));
+	param.buf_in = (unsigned char *)&req;
+	param.buf_size_in = sizeof(req);
+	param.buf_out = (unsigned char *)&result;
+	param.buf_size_out = sizeof(result);
+
+	return hi64xx_func_fw_download(&param);
+}
+
+static int hi64xx_kernel_if_msg(unsigned short msg_id, unsigned int process_id)
+{
+	/*
+	 * COR-AL00 (pa_num=1, algo_in=0) uses the vendor V2
+	 * enable_smartpa_algo path: a 72-byte ID_AP_DSP_IF_OPEN message with
+	 * ModuleID=10 (not the legacy smartpa_algo_set ModuleID=12) and two
+	 * 48 kHz / 2ch PCM interfaces, IF7 -> DSP at 16-bit and IF6 <- DSP at
+	 * 24-bit.  The legacy 12/16-bit template (smartpa_algo_set ->
+	 * 583cc) is not used by the V2 interface and makes firmware emit a
+	 * DSM error and stop answering the sync command.
+	 */
+	struct {
+		DSP_IF_OPEN_REQ_STRU hdr;
+		PCM_IF_MSG_STRU ifs[2];
+	} req;
+	struct krn_param_io_buf param;
+	int result = 0;
+
+	memset(&req, 0, sizeof(req));
+	req.hdr.uhwMsgId = msg_id;
+	req.hdr.uhwPerms = 0;
+	req.hdr.stProcessDMA.uwProcessId = process_id;
+
+	if (process_id == MLIB_PATH_SMARTPA) {
+		req.hdr.stProcessDMA.uwIFCount = ARRAY_SIZE(req.ifs);
+		req.hdr.stProcessDMA.uwModuleID = MLIB_MODULE_TFADSP; /* 10 for pa_num=1 */
+		req.ifs[0].uwIFId = 7;
+		req.ifs[0].uwIFDirect = 3;
+		req.ifs[0].uwSampleRateIn = 48000;
+		req.ifs[0].uwSampleRateOut = 48000;
+		req.ifs[0].uwChannelCount = 2;
+		req.ifs[0].uwDMASetId = 1;
+		req.ifs[0].ucResolution = 16;
+		req.ifs[1].uwIFId = 6;
+		req.ifs[1].uwIFDirect = 1;
+		req.ifs[1].uwSampleRateIn = 48000;
+		req.ifs[1].uwSampleRateOut = 48000;
+		req.ifs[1].uwChannelCount = 2;
+		req.ifs[1].uwDMASetId = 1;
+		req.ifs[1].ucResolution = 24;
+	}
+
+	memset(&param, 0, sizeof(param));
+	param.buf_in = (unsigned char *)&req;
+	param.buf_size_in = (process_id == MLIB_PATH_SMARTPA) ?
+				sizeof(req) : sizeof(req.hdr);
+	param.buf_out = (unsigned char *)&result;
+	param.buf_size_out = sizeof(result);
+
+	if (msg_id == ID_AP_DSP_IF_CLOSE)
+		return hi64xx_func_if_close(&param);
+
+	return hi64xx_func_if_open(&param);
+}
+
+static int hi64xx_kernel_if_open(unsigned int process_id)
+{
+	return hi64xx_kernel_if_msg(ID_AP_DSP_IF_OPEN, process_id);
+}
+
+static int hi64xx_kernel_if_close(unsigned int process_id)
+{
+	return hi64xx_kernel_if_msg(ID_AP_DSP_IF_CLOSE, process_id);
+}
+
+/*
+ * Send a vendor smartpakit-style module 10 PARAMETER_SET packet.
+ * aucData layout matches libsmartpakit generate_final_package():
+ *   u16 cmd, u16 aligned_payload_len, payload...
+ * Firmware module 10 dispatches the inner cmd (7..26).  The vendor
+ * smartpakit power-on sequence sends cmd 7 (scene params) and cmd 8
+ * ((Re calibration) before HAL's IF_OPEN.  Firmware's IF_OPEN handler
+ * refuses to run until the module 10 PARAM_SET state has been
+ * initialized (otherwise it reports DSM error 20021 / line 610 and
+ * stops feeding the DSP watchdog).
+ */
+static int hi64xx_kernel_smartpa_cmd(unsigned short inner_cmd,
+				     const void *payload, unsigned int payload_len)
+{
+	MLIB_PARA_SET_REQ_STRU *req;
+	struct krn_param_io_buf param;
+	unsigned int aligned_len = (payload_len + 3) & ~3U;
+	unsigned int total;
+	int result = 0;
+	int ret;
+
+	if (aligned_len > 4096 - 4)
+		return -EINVAL;
+
+	total = sizeof(*req) + 4 + aligned_len;
+	req = kzalloc(total, GFP_KERNEL);
+	if (!req)
+		return -ENOMEM;
+
+	req->msgID = ID_AP_DSP_PARAMETER_SET;
+	req->reserve = 0;
+	req->uwProcessID = MLIB_PATH_SMARTPA;
+	req->uwModuleID = MLIB_MODULE_TFADSP;
+	req->uwSize = 4 + aligned_len;
+	req->aucData[0] = inner_cmd & 0xff;
+	req->aucData[1] = (inner_cmd >> 8) & 0xff;
+	req->aucData[2] = aligned_len & 0xff;
+	req->aucData[3] = (aligned_len >> 8) & 0xff;
+	if (payload && payload_len)
+		memcpy(&req->aucData[4], payload, payload_len);
+
+	memset(&param, 0, sizeof(param));
+	param.buf_in = (unsigned char *)req;
+	param.buf_size_in = sizeof(*req) + req->uwSize;
+	param.buf_out = (unsigned char *)&result;
+	param.buf_size_out = sizeof(result);
+
+	ret = hi64xx_func_para_set(&param);
+	kfree(req);
+	return ret;
+}
+
+extern void hifi_lpp_dump_fw_log(const char *tag);
+extern void hifi_lpp_dump_fw_log_tail(const char *tag);
+extern int hifi_lpp_load_nv(void);
+
+static void hi64xx_kernel_enable_dp_clk(void)
+{
+	unsigned int val = hi64xx_hifi_read_reg(HI64xx_CODEC_DP_CLK_EN);
+
+	if (!(val & 0x1)) {
+		hi64xx_hifi_write_reg(HI64xx_CODEC_DP_CLK_EN, val | 0x1);
+		HI64XX_DSP_INFO("kernel boot: DP clk 0x%x -> 0x%x\n", val,
+				hi64xx_hifi_read_reg(HI64xx_CODEC_DP_CLK_EN));
+	}
+}
+
+/*
+ * The vendor "media-speaker" path is more than the S4 port itself:
+ *
+ *   Slimbus downlink S1 track
+ *     -> S1 IL/IR PGA
+ *     -> DACL/R MIXER          (S1L/S1R switch)
+ *     -> DACL/R SRC MUX        (select DACL/DACR)
+ *     -> DACL/R SRC MIXER      ("DSP IF8" switch, i.e. SRC mixer input)
+ *     -> M1L/R MUX             (select DACL_48/DACR_48)
+ *     -> S4 OL/OR SWITCH
+ *     -> S4 TX -> I2S4 -> TAS2560
+ *
+ * The mixer-path switches use SOC_DAPM_SINGLE(..., invert = 1), so a
+ * control value of 1 programs a 0 into the register bit.  The DAC/SRC
+ * mixer clock bits and the S1 PGA clock bits are ordinary active-high
+ * bits.  M1L/R MUX select DACL_48/DACR_48 = enum index 3.
+ */
+#define HI6403_S4_S1_PGA_MASK	((1U << HI6403_S1_IL_PGA_CLKEN_BIT) | \
+				 (1U << HI6403_S1_IR_PGA_CLKEN_BIT))
+#define HI6403_S4_DAC_MIX_CLK_MASK	((1U << HI6403_DACL_MIXER_EN_BIT) | \
+					 (1U << HI6403_DACR_MIXER_EN_BIT))
+#define HI6403_S4_DAC_SRC_MIX_CLK_MASK	((1U << HI6403_DACL_SRC_MIXER_EN_BIT) | \
+					 (1U << HI6403_DACR_SRC_MIXER_EN_BIT))
+
+int hi64xx_kernel_enable_s4_playback(bool enable)
+{
+	struct snd_soc_component *codec;
+	unsigned int cfg_mask = (1U << HI6403_S4_RX_EN_BIT) |
+				(1U << HI6403_S4_TX_EN_BIT);
+
+	if (!dsp_priv || !dsp_priv->codec)
+		return -ENODEV;
+
+	codec = dsp_priv->codec;
+
+	if (enable) {
+		/* Slimbus downlink S1 -> DACL/R MIXER */
+		hi64xx_update_bits(codec, HI6403_S1_PORT_CLKEN_REG,
+				   HI6403_S4_S1_PGA_MASK,
+				   HI6403_S4_S1_PGA_MASK);
+		/* vendor PLAY48K event: 48 kHz Slimbus port, DACL_384 */
+		hi64xx_update_bits(codec, HI6403_SLIM0_CLK_CFG_REG, 0xFF, 0x44);
+		hi64xx_update_bits(codec, HI6403_DACL_PGA_MUX_SEL, 0xFF, 0);
+		hi64xx_update_bits(codec, HI6403_DACR_PGA_MUX_SEL, 0xFF, 0);
+
+		hi64xx_update_bits(codec, HI6403_DAC_MIXER_CLK_REG,
+				   HI6403_S4_DAC_MIX_CLK_MASK,
+				   HI6403_S4_DAC_MIX_CLK_MASK);
+		/* S1L/S1R on, S2/MDM/S1-cross off (active low) */
+		hi64xx_update_bits(codec, HI6403_DACL_MIXER_SEL_0,
+				   (1U << HI6403_DACL_MIXER_S1L_BIT) |
+				   (1U << HI6403_DACL_MIXER_S2L_BIT) |
+				   (1U << HI6403_DACL_MIXER_MDM_BIT),
+				   (1U << HI6403_DACL_MIXER_S2L_BIT) |
+				   (1U << HI6403_DACL_MIXER_MDM_BIT));
+		hi64xx_update_bits(codec, HI6403_DACR_MIXER_SEL_0,
+				   (1U << HI6403_DACR_MIXER_S1R_BIT) |
+				   (1U << HI6403_DACR_MIXER_S2R_BIT) |
+				   (1U << HI6403_DACR_MIXER_MDM_BIT),
+				   (1U << HI6403_DACR_MIXER_S2R_BIT) |
+				   (1U << HI6403_DACR_MIXER_MDM_BIT));
+		hi64xx_update_bits(codec, HI6403_DACL_MIXER_SEL_1,
+				   1U << HI6403_DACL_MIXER_S1R_BIT,
+				   1U << HI6403_DACL_MIXER_S1R_BIT);
+		hi64xx_update_bits(codec, HI6403_DACR_MIXER_SEL_1,
+				   1U << HI6403_DACR_MIXER_S1L_BIT,
+				   1U << HI6403_DACR_MIXER_S1L_BIT);
+
+		/* DACL/R SRC MUX = DACL/DACR (also set by codec init) */
+		hi64xx_update_bits(codec, HI6403_DAC_SRC_MUX_SEL,
+				   (1U << HI6403_DACL_SRC_MUX_BIT) |
+				   (1U << HI6403_DACR_SRC_MUX_BIT),
+				   (1U << HI6403_DACL_SRC_MUX_BIT) |
+				   (1U << HI6403_DACR_SRC_MUX_BIT));
+
+		hi64xx_update_bits(codec, HI6403_DAC_SRC_MIXER_CLK_REG,
+				   HI6403_S4_DAC_SRC_MIX_CLK_MASK,
+				   HI6403_S4_DAC_SRC_MIX_CLK_MASK);
+		/* SRC mixer input on, sidetone off (active low) */
+		hi64xx_update_bits(codec, HI6403_DACSL_SRC_MIXER_SEL,
+				   (1U << HI6403_DACSL_MIXER_0_BIT) |
+				   (1U << HI6403_DACSL_MIXER_1_BIT),
+				   1U << HI6403_DACSL_MIXER_1_BIT);
+		hi64xx_update_bits(codec, HI6403_DACSR_SRC_MIXER_SEL,
+				   (1U << HI6403_DACSR_MIXER_0_BIT) |
+				   (1U << HI6403_DACSR_MIXER_1_BIT),
+				   1U << HI6403_DACSR_MIXER_1_BIT);
+
+		/* M1L/M1R MUX = DACL_48/DACR_48 (enum index 3) */
+		hi64xx_update_bits(codec, HI6403_M1_MUX_SEL, 0x77, 0x33);
+
+		/* S4 interface clock and RX/TX ports */
+		hi64xx_update_bits(codec, HI6403_S4_CLK_CFG_REG,
+				   1U << HI6403_S4_CLKEN_BIT,
+				   1U << HI6403_S4_CLKEN_BIT);
+		hi64xx_update_bits(codec, HI6403_S4_CFG_REG,
+				   cfg_mask, cfg_mask);
+
+		if (hi64xx_debug_log) {
+			HI64XX_DSP_INFO("s4 path: s1pga=%#x dacmix=%#x mixl=%#x srcl=%#x\n",
+					snd_soc_component_read(codec, HI6403_S1_PORT_CLKEN_REG),
+					snd_soc_component_read(codec, HI6403_DAC_MIXER_CLK_REG),
+					snd_soc_component_read(codec, HI6403_DACL_MIXER_SEL_0),
+					snd_soc_component_read(codec, HI6403_DACSL_SRC_MIXER_SEL));
+			HI64XX_DSP_INFO("s4 path: srcmix=%#x m1=%#x cfg=%#x clk=%#x\n",
+					snd_soc_component_read(codec, HI6403_DAC_SRC_MIXER_CLK_REG),
+					snd_soc_component_read(codec, HI6403_M1_MUX_SEL),
+					snd_soc_component_read(codec, HI6403_S4_CFG_REG),
+					snd_soc_component_read(codec, HI6403_S4_CLK_CFG_REG));
+		}
+	} else {
+		/* Port first, then unwind the mixer path. */
+		hi64xx_update_bits(codec, HI6403_S4_CFG_REG, cfg_mask, 0);
+		hi64xx_update_bits(codec, HI6403_S4_CLK_CFG_REG,
+				   1U << HI6403_S4_CLKEN_BIT, 0);
+
+		hi64xx_update_bits(codec, HI6403_M1_MUX_SEL, 0x77, 0);
+		hi64xx_update_bits(codec, HI6403_DACSL_SRC_MIXER_SEL,
+				   (1U << HI6403_DACSL_MIXER_0_BIT) |
+				   (1U << HI6403_DACSL_MIXER_1_BIT),
+				   (1U << HI6403_DACSL_MIXER_0_BIT) |
+				   (1U << HI6403_DACSL_MIXER_1_BIT));
+		hi64xx_update_bits(codec, HI6403_DACSR_SRC_MIXER_SEL,
+				   (1U << HI6403_DACSR_MIXER_0_BIT) |
+				   (1U << HI6403_DACSR_MIXER_1_BIT),
+				   (1U << HI6403_DACSR_MIXER_0_BIT) |
+				   (1U << HI6403_DACSR_MIXER_1_BIT));
+		hi64xx_update_bits(codec, HI6403_DAC_SRC_MIXER_CLK_REG,
+				   HI6403_S4_DAC_SRC_MIX_CLK_MASK, 0);
+
+		hi64xx_update_bits(codec, HI6403_DACL_MIXER_SEL_0,
+				   (1U << HI6403_DACL_MIXER_S1L_BIT) |
+				   (1U << HI6403_DACL_MIXER_S2L_BIT) |
+				   (1U << HI6403_DACL_MIXER_MDM_BIT),
+				   (1U << HI6403_DACL_MIXER_S1L_BIT) |
+				   (1U << HI6403_DACL_MIXER_S2L_BIT) |
+				   (1U << HI6403_DACL_MIXER_MDM_BIT));
+		hi64xx_update_bits(codec, HI6403_DACR_MIXER_SEL_0,
+				   (1U << HI6403_DACR_MIXER_S1R_BIT) |
+				   (1U << HI6403_DACR_MIXER_S2R_BIT) |
+				   (1U << HI6403_DACR_MIXER_MDM_BIT),
+				   (1U << HI6403_DACR_MIXER_S1R_BIT) |
+				   (1U << HI6403_DACR_MIXER_S2R_BIT) |
+				   (1U << HI6403_DACR_MIXER_MDM_BIT));
+		hi64xx_update_bits(codec, HI6403_DACL_MIXER_SEL_1,
+				   1U << HI6403_DACL_MIXER_S1R_BIT,
+				   1U << HI6403_DACL_MIXER_S1R_BIT);
+		hi64xx_update_bits(codec, HI6403_DACR_MIXER_SEL_1,
+				   1U << HI6403_DACR_MIXER_S1L_BIT,
+				   1U << HI6403_DACR_MIXER_S1L_BIT);
+		hi64xx_update_bits(codec, HI6403_DAC_MIXER_CLK_REG,
+				   HI6403_S4_DAC_MIX_CLK_MASK, 0);
+
+		hi64xx_update_bits(codec, HI6403_S1_PORT_CLKEN_REG,
+				   HI6403_S4_S1_PGA_MASK, 0);
+	}
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(hi64xx_kernel_enable_s4_playback);
+
+/*
+ * Common codec downlink port setup shared by the speaker and earpiece
+ * routes: S1 IL/IR PGA clocks, the 48 kHz Slimbus port rate and the
+ * DACL/R PGA input mux used by the vendor audio-play mixer path.
+ */
+int hi64xx_kernel_enable_downlink(bool enable)
+{
+	struct snd_soc_component *codec;
+	unsigned int s1_pga_mask = (1U << HI6403_S1_IL_PGA_CLKEN_BIT) |
+				   (1U << HI6403_S1_IR_PGA_CLKEN_BIT);
+
+	if (!dsp_priv || !dsp_priv->codec)
+		return -ENODEV;
+
+	codec = dsp_priv->codec;
+	if (enable) {
+		hi64xx_update_bits(codec, HI6403_S1_PORT_CLKEN_REG,
+				   s1_pga_mask, s1_pga_mask);
+		hi64xx_update_bits(codec, HI6403_SLIM0_CLK_CFG_REG, 0xFF, 0x44);
+		hi64xx_update_bits(codec, HI6403_DACL_PGA_MUX_SEL, 0xFF, 0);
+		hi64xx_update_bits(codec, HI6403_DACR_PGA_MUX_SEL, 0xFF, 0);
+	} else {
+		hi64xx_update_bits(codec, HI6403_S1_PORT_CLKEN_REG,
+				   s1_pga_mask, 0);
+	}
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(hi64xx_kernel_enable_downlink);
+
+static bool hi64xx_kernel_boot_done;
+static bool hi64xx_kernel_pll_held;
+
+/*
+ * Hold the codec high-frequency PLL for the whole playback stream.
+ *
+ * Codec register accesses through hi6403_reg_read/write only take a
+ * transient PLL reference which the resmgr releases 200 ms later.  The
+ * vendor audio HAL holds PLL_HIGH via its DAPM mixer path for the entire
+ * stream; raw ALSA playback has no such path.  If the PLL drops before
+ * Slimbus track activation, the codec-side Slimbus framer stops clocking
+ * and ECREF/AUDIO_PLAY connections time out (CSMI fifo transmit fail).
+ * Keep an explicit resmgr reference from stream start until stop, when
+ * the Slimbus tracks have already been deactivated.
+ */
+int hi64xx_kernel_hold_pll(bool enable)
+{
+	int ret = 0;
+
+	if (!dsp_priv || !dsp_priv->resmgr || !hi64xx_kernel_boot_done)
+		return -ENODEV;
+
+	if (enable) {
+		if (!hi64xx_kernel_pll_held) {
+			ret = hi64xx_resmgr_request_pll(dsp_priv->resmgr, PLL_HIGH);
+			if (!ret)
+				hi64xx_kernel_pll_held = true;
+		}
+	} else if (hi64xx_kernel_pll_held) {
+		hi64xx_kernel_pll_held = false;
+		hi64xx_resmgr_release_pll(dsp_priv->resmgr, PLL_HIGH);
+	}
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(hi64xx_kernel_hold_pll);
+
+#define SMARTPA_SCENE_FW "hifi_6403_cor_al00_smartpa.bin"
+
+static u16 *smartpa_scene_data;
+static unsigned int smartpa_scene_count;
+
+/*
+ * Load the real miniDSP scene record generated from the ODM
+ * COR_tas2560_smartpa_algo.xml (VENDOR=GK, scene SMARTPA_MUSIC).  The file
+ * is a 6002-byte parser record: u16 count followed by count u16 values.
+ */
+static int hi64xx_kernel_load_smartpa_params(void)
+{
+	const struct firmware *fw;
+	u16 *buf;
+	u16 count;
+	int ret;
+
+	if (smartpa_scene_data)
+		return 0;
+	if (!dsp_priv || !dsp_priv->p_irq || !dsp_priv->p_irq->dev)
+		return -ENODEV;
+
+	ret = request_firmware(&fw, SMARTPA_SCENE_FW, dsp_priv->p_irq->dev);
+	if (ret) {
+		HI64XX_DSP_WARNING("smartpa: request_firmware(%s) failed: %d\n",
+				   SMARTPA_SCENE_FW, ret);
+		return ret;
+	}
+	if (!fw || fw->size < 2) {
+		ret = -EINVAL;
+		goto out;
+	}
+	count = get_unaligned_le16(fw->data);
+	if (!count || count > 3000 || fw->size < 2 + 2 * count) {
+		ret = -EINVAL;
+		goto out;
+	}
+	buf = kmemdup(fw->data, 2 + 2 * count, GFP_KERNEL);
+	if (!buf) {
+		ret = -ENOMEM;
+		goto out;
+	}
+	smartpa_scene_data = buf;
+	smartpa_scene_count = count;
+	HI64XX_DSP_INFO("smartpa: loaded scene params (%u words) from %s\n",
+			count, SMARTPA_SCENE_FW);
+	ret = 0;
+out:
+	release_firmware(fw);
+	return ret;
+}
+
+/*
+ * Start/stop the SMARTPA scene at PCM stream start, matching the vendor HAL
+ * order: Slimbus/DP clocks up -> module 10 params -> IF_OPEN -> PCM trigger.
+ * The vendor calls IF_OPEN per playback, not once at boot.  Starting the
+ * scene at boot leaves the PA/S4 DMA interfaces programmed before the
+ * codec/Slimbus audio clocks exist; firmware then advances PERIOD_ELAPSED at
+ * about one eighth of the real-time rate (160 ms instead of 20 ms) until the
+ * scene is re-opened.  IF_CLOSE on stream stop also lets the next open
+ * reprogram the interfaces from the current clock state.
+ */
+int hi64xx_kernel_smartpa_prepare(void)
+{
+	unsigned short scene[8] = { 0, 0, 0, 2, 0, 0, 0, 0 };
+	u32 calib = 3303221; /* 6.300394 ohm in the vendor Q19 fixed point */
+	int ret = 0;
+
+	if (!dsp_priv || !hi64xx_kernel_boot_done)
+		return -ENODEV;
+
+	(void)hi64xx_kernel_load_smartpa_params();
+
+	mutex_lock(&dsp_priv->msg_mutex);
+
+	/* Vendor order: cmd 7 selects SMARTPA_MUSIC and carries the real
+	 * 822-word scene coefficients from COR_tas2560_smartpa_algo.xml; cmd 8
+	 * carries the speaker Re calibration.  Both request the DSP PLL and
+	 * start the DSP.  DPCLK must then be set before MCU/Slimbus track
+	 * activation, otherwise Slimbus messages to the codec time out. */
+	if (smartpa_scene_data) {
+		ret = hi64xx_kernel_smartpa_cmd(7, smartpa_scene_data + 1,
+						smartpa_scene_count * 2);
+		if (ret) {
+			HI64XX_DSP_WARNING("smartpa cmd 7 with scene data failed: %d, using legacy params\n",
+					   ret);
+			ret = hi64xx_kernel_smartpa_cmd(7, scene, sizeof(scene));
+		}
+	} else {
+		ret = hi64xx_kernel_smartpa_cmd(7, scene, sizeof(scene));
+	}
+	if (ret) {
+		HI64XX_DSP_ERROR("smartpa prepare cmd 7 failed: %d\n", ret);
+		goto out;
+	}
+
+	/* Re calibration is advisory for the current mono path; keep the
+	 * playback path alive if firmware rejects it. */
+	ret = hi64xx_kernel_smartpa_cmd(8, &calib, sizeof(calib));
+	if (ret) {
+		HI64XX_DSP_WARNING("smartpa prepare cmd 8 failed: %d\n", ret);
+		ret = 0;
+	}
+	hi64xx_kernel_enable_dp_clk();
+
+out:
+	mutex_unlock(&dsp_priv->msg_mutex);
+	if (!ret)
+		hifi_lpp_dump_fw_log_tail("prep");
+	return ret;
+}
+EXPORT_SYMBOL_GPL(hi64xx_kernel_smartpa_prepare);
+
+int hi64xx_kernel_smartpa_stream_open(bool enable)
+{
+	int ret;
+
+	if (!dsp_priv || !hi64xx_kernel_boot_done)
+		return -ENODEV;
+
+	mutex_lock(&dsp_priv->msg_mutex);
+
+	if (!enable) {
+		ret = hi64xx_kernel_if_close(MLIB_PATH_SMARTPA);
+		if (ret)
+			HI64XX_DSP_ERROR("smartpa stream IF_CLOSE failed: %d\n", ret);
+		goto out;
+	}
+
+	ret = hi64xx_kernel_if_open(MLIB_PATH_SMARTPA);
+	if (ret)
+		HI64XX_DSP_ERROR("smartpa stream IF_OPEN failed: %d\n", ret);
+
+out:
+	mutex_unlock(&dsp_priv->msg_mutex);
+	if (enable && !ret) {
+		hifi_lpp_dump_fw_log("pcm");
+		hifi_lpp_dump_fw_log_tail("ifopen");
+	}
+	return ret;
+}
+EXPORT_SYMBOL_GPL(hi64xx_kernel_smartpa_stream_open);
+
+int hi64xx_hifi_kernel_boot(void)
+{
+	const char *fw_name = "hifi_6403_tas_devkit.img";
+	int ret;
+
+	if (!dsp_priv)
+		return -ENODEV;
+	if (hi64xx_kernel_boot_done)
+		return 0;
+
+	mutex_lock(&dsp_priv->msg_mutex);
+
+	/* Load the board NV parameter block before the DSP boots; the firmware
+	 * reads smart-pa/OpenDSP configuration from it during startup. */
+	ret = hifi_lpp_load_nv();
+	if (ret)
+		HI64XX_DSP_WARNING("kernel boot: audio NV load failed: %d\n", ret);
+
+	ret = hi64xx_kernel_load_smartpa_params();
+	if (ret)
+		HI64XX_DSP_WARNING("kernel boot: smartpa params load failed: %d\n", ret);
+
+	/* COR-AL00 selects hifi_6403_tas_devkit.img (TAS2560/new smartpakit),
+	 * as recorded by the vendor HAL/audio_config log.  Do not fall back to
+	 * another PA variant: those images pair with different amplifiers. */
+	ret = hi64xx_kernel_download_fw(fw_name);
+	if (ret) {
+		HI64XX_DSP_ERROR("kernel boot: firmware %s download failed: %d\n",
+				 fw_name, ret);
+		goto out;
+	}
+	hi64xx_kernel_boot_done = true;
+	HI64XX_DSP_INFO("kernel boot: firmware %s loaded, HiFi DSP ready\n", fw_name);
+out:
+	mutex_unlock(&dsp_priv->msg_mutex);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(hi64xx_hifi_kernel_boot);
 
 bool hi64xx_check_i2s2_clk(void)
 {
@@ -2527,7 +3188,7 @@ end:
 
 /* dump 64xxdsp manually, debug only */
 #define DUMP_DIR_LEN  128
-#define DUMP_DIR_ROOT "/data/hisi_logs/hi64xxdump/" /* length:28 */
+#define DUMP_DIR_ROOT "/tmp/hisi_logs/hi64xxdump/" /* length:28 */
 
 #define OM_HI64XX_DUMP_RAM_LOG_PATH "codechifi_ram_logs/"
 #define OM_HI64XX_DUMP_OCRAM_NAME   "ocram.bin"
@@ -2642,22 +3303,48 @@ static int hi64xx_chown(char *path, uid_t user, gid_t group)
 
 static int create_dir(const char *path)
 {
+	char cur_path[DUMP_DIR_LEN];
+	int index = 0;
 	int fd = -1;
+	const char *p = path;
 
 	if (!path) {
 		HI64XX_DSP_ERROR("path is null\n");
 		return -EINVAL;
 	}
+	if (strlen(path) >= sizeof(cur_path) || path[0] != '/') {
+		HI64XX_DSP_ERROR("path invalid: %s\n", path);
+		return -EINVAL;
+	}
 
-	fd = sys_access(path, 0);
-	if (fd) {
-		HI64XX_DSP_INFO("need create dir %s.\n", path);
-		fd = sys_mkdir(path, 0770);
-		if (fd < 0) {
-			HI64XX_DSP_ERROR("create dir %s failed, fd:%d.\n", path, fd);
-			return -1;
+	memset(cur_path, 0, sizeof(cur_path));
+	while (*p) {
+		if (*p == '/' && index > 0) {
+			fd = sys_access(cur_path, 0);
+			if (fd) {
+				HI64XX_DSP_INFO("need create dir %s.\n", cur_path);
+				fd = sys_mkdir(cur_path, 0770);
+				if (fd < 0) {
+					HI64XX_DSP_ERROR("create dir %s failed, fd:%d.\n", cur_path, fd);
+					return -1;
+				}
+				HI64XX_DSP_INFO("create dir %s successed, fd: %d.\n", cur_path, fd);
+			}
 		}
-		HI64XX_DSP_INFO("create dir %s successed, fd: %d.\n", path, fd);
+		cur_path[index++] = *p++;
+	}
+
+	if (index > 0 && cur_path[index - 1] != '/') {
+		fd = sys_access(cur_path, 0);
+		if (fd) {
+			HI64XX_DSP_INFO("need create dir %s.\n", cur_path);
+			fd = sys_mkdir(cur_path, 0770);
+			if (fd < 0) {
+				HI64XX_DSP_ERROR("create dir %s failed, fd:%d.\n", cur_path, fd);
+				return -1;
+			}
+			HI64XX_DSP_INFO("create dir %s successed, fd: %d.\n", cur_path, fd);
+		}
 	}
 	return 0;
 }
@@ -2728,7 +3415,6 @@ static void hi64xx_hifi_dump_no_path(void)
 	up(&dsp_priv->hi64xx_dump_sema);
 }
 
-extern int rdr_audio_write_file(char *name, const char *data, u32 size);
 
 static void hi64xx_parser_codec_reg(char* codec_reg_addr, char* dump_reg_addr, const size_t dump_reg_size)
 {
@@ -2832,7 +3518,7 @@ static int hi64xx_save_reg_file(char *path)
 	}
 	hi64xx_parser_codec_reg(reg_buf, dump_reg_buf, dump_reg_size);
 
-	ret = rdr_audio_write_file(path, dump_reg_buf, (unsigned int)strlen(dump_reg_buf) + 1);
+	ret = hi64xx_rdr_write_file(path, dump_reg_buf, (unsigned int)strlen(dump_reg_buf) + 1);
 	if (ret)
 		HI64XX_DSP_ERROR("write codec reg file fail\n");
 	vfree(reg_buf);
@@ -2841,8 +3527,8 @@ static int hi64xx_save_reg_file(char *path)
 }
 
 struct parse_log parse_codec_log[] = {
-	{0, RDR_CODECDSP_STACK_TO_MEM_SIZE, PARSER_CODEC_TRACE_SIZE, parse_hifi_trace},
-	{RDR_CODECDSP_STACK_TO_MEM_SIZE, RDR_CODECDSP_CPUVIEW_TO_MEM_SIZE, PARSER_CODEC_CPUVIEW_LOG_SIZE, parse_hifi_cpuview}
+	{0, RDR_CODECDSP_STACK_TO_MEM_SIZE, PARSER_CODEC_TRACE_SIZE, hi64xx_rdr_parse_trace},
+	{RDR_CODECDSP_STACK_TO_MEM_SIZE, RDR_CODECDSP_CPUVIEW_TO_MEM_SIZE, PARSER_CODEC_CPUVIEW_LOG_SIZE, hi64xx_rdr_parse_cpuview}
 };
 
 static int hi64xx_parse_ocram_log(char *path, char* buf)
@@ -2889,7 +3575,7 @@ static int hi64xx_parse_ocram_log(char *path, char* buf)
 		vfree(parse_buff);
 	}
 
-	ret = rdr_audio_write_file(path, full_text, strlen(full_text));
+	ret = hi64xx_rdr_write_file(path, full_text, strlen(full_text));
 	if (ret)
 		HI64XX_DSP_ERROR("write file fail\n");
 	vfree(full_text);
@@ -2925,7 +3611,7 @@ static int hi64xx_dump_data(char *dump_ram_path, unsigned int type,
 			goto exit;
 		}
 	} else {
-		ret = rdr_audio_write_file(dump_ram_path, buf, dump_size);
+		ret = hi64xx_rdr_write_file(dump_ram_path, buf, dump_size);
 		if (ret)
 			HI64XX_DSP_ERROR("write file fail\n");
 	}
@@ -3408,6 +4094,9 @@ int hi64xx_hifi_misc_init(struct snd_soc_component *codec,
 	}
 
 
+	hi64xx_irq_register_pm_ops(hi64xx_hifi_misc_suspend,
+				   hi64xx_hifi_misc_resume);
+
 	OUT_FUNCTION;
 
 	return 0;
@@ -3424,6 +4113,12 @@ void hi64xx_hifi_misc_deinit(void)
 
 	if (!dsp_priv)
 		return;
+
+	kfree(smartpa_scene_data);
+	smartpa_scene_data = NULL;
+	smartpa_scene_count = 0;
+
+	hi64xx_irq_register_pm_ops(NULL, NULL);
 
 	up(&dsp_priv->hi64xx_dump_sema);
 	kthread_stop(dsp_priv->khi64xxdump_task);
@@ -3463,3 +4158,23 @@ EXPORT_SYMBOL(hi64xx_hifi_misc_deinit);
 
 MODULE_DESCRIPTION("hi64xx hifi misc driver");
 MODULE_LICENSE("GPL");
+
+static int __init hi64xx_dsp_mod_init(void)
+{
+	return 0;
+}
+
+static void __exit hi64xx_dsp_mod_exit(void)
+{
+}
+
+module_init(hi64xx_dsp_mod_init);
+module_exit(hi64xx_dsp_mod_exit);
+
+EXPORT_SYMBOL_GPL(hi64xx_hifi_dump_with_path);
+EXPORT_SYMBOL_GPL(hi64xx_hifi_read_reg);
+EXPORT_SYMBOL_GPL(hi64xx_misc_get_ocram_dump_addr);
+EXPORT_SYMBOL_GPL(hi64xx_release_pll_resource);
+EXPORT_SYMBOL_GPL(hi64xx_request_pll_resource);
+EXPORT_SYMBOL_GPL(hi64xx_soundtrigger_close_codec_dma);
+EXPORT_SYMBOL_GPL(hi64xx_watchdog_send_event);

@@ -606,6 +606,7 @@ err_out:
 
 	return ret;
 }
+EXPORT_SYMBOL_GPL(bsp_load_and_verify_image);
 
 /*
  * Function name:bsp_load_sec_img.

@@ -18,10 +18,10 @@ extern "C" {
 #endif
 #endif
 
-#define LOG_PATH_HISI_LOGS "/data/hisi_logs/"
-#define LOG_PATH_RUNNING_TRACE "/data/hisi_logs/running_trace/"
-#define LOG_PATH_HIFI_LOG "/data/hisi_logs/running_trace/hifi_log/"
-#define LOG_PATH_BSD_LOG "/data/hisi_logs/running_trace/hifi_log/bsd_log/"
+#define LOG_PATH_HISI_LOGS "/tmp/hisi_logs/"
+#define LOG_PATH_RUNNING_TRACE "/tmp/hisi_logs/running_trace/"
+#define LOG_PATH_HIFI_LOG "/tmp/hisi_logs/running_trace/hifi_log/"
+#define LOG_PATH_BSD_LOG "/tmp/hisi_logs/running_trace/hifi_log/bsd_log/"
 #define FILE_NAME_DUMP_DSP_LOG		 "hifi.log"
 #define FILE_NAME_DUMP_DSP_BIN		 "hifi.bin"
 #define FILE_NAME_DUMP_DSP_PANIC_LOG "hifi_panic.log"

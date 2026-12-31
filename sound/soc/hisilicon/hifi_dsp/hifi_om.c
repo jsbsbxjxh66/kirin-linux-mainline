@@ -1,3 +1,4 @@
+#include <linux/module.h>
 // SPDX-License-Identifier: GPL-2.0
 /*
  * hifi om.
@@ -1036,7 +1037,7 @@ static int hifi_dump_dsp_thread(void *p)
 		if (down_interruptible(&hifi_log_sema) != 0) {
 			loge("hifi_dump_dsp_thread wake up err.\n");
 		}
-		/*Do not create the /data/hisi_logs/running_trace/hifi_log/ folder*/
+		/*Do not create the /tmp/hisi_logs/running_trace/hifi_log/ folder*/
 		/*and files within when not in internal beta phase*/
 		if (EDITION_INTERNAL_BETA != bbox_check_edition()) {
 			loge("Not beta, Do not dump hifi\n");
@@ -1341,3 +1342,5 @@ void hifi_om_update_buff_delay_info_show(struct hifi_om_update_buff_delay_info *
 }
 
 
+
+EXPORT_SYMBOL_GPL(g_om_data);

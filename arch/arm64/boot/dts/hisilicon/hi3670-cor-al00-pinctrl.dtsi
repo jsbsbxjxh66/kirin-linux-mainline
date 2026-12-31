@@ -285,6 +285,13 @@
 				>;
 			};
 
+			/* TAS2560 IRQ: GPIO200, pmx1 offset 0x58, GPIO function */
+			tas2560_irq_pmx: tas2560-irq-pmx-pins {
+				pinctrl-single,pins = <
+					0x058 MUX_M0 /* GPIO_200 SPK_IRQ */
+				>;
+			};
+
 			/* I2C7: GPIO232(SCL,M1) GPIO233(SDA,M1) */
 			i2c7_pmx_func: i2c7-pins {
 				pinctrl-single,pins = <
@@ -695,6 +702,13 @@
 					0x014 MUX_M1 /* SDIO_D3 */
 				>;
 			};
+
+			/* TAS2560 reset: GPIO134, pmx5 offset 0x18, GPIO function */
+			tas2560_reset_pmx: tas2560-reset-pmx-pins {
+				pinctrl-single,pins = <
+					0x018 MUX_M0 /* GPIO_134 SPK_RST */
+				>;
+			};
 		};
 
 		/* ============================================================
@@ -731,6 +745,17 @@
 				pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
 				pinctrl-single,bias-pullup = <0x00 0x01 0x00 0x01>;
 				pinctrl-single,drive-strength = <0x40 0x70>;
+				pinctrl-single,slew-rate = <0x00 0x80>;
+			};
+
+			/* TAS2560 reset pin config, matching vendor GPIO134 */
+			tas2560_reset_cfg: tas2560-reset-cfg-pins {
+				pinctrl-single,pins = <
+					0x018 0x00 /* GPIO_134 SPK_RST */
+				>;
+				pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+				pinctrl-single,bias-pullup = <0x00 0x01 0x00 0x01>;
+				pinctrl-single,drive-strength = <0x00 0x70>;
 				pinctrl-single,slew-rate = <0x00 0x80>;
 			};
 		};
@@ -871,6 +896,17 @@
 					0xd8 0x00 /* GPIO148 CODEC_IRQ */
 				>;
 				pinctrl-single,bias-pullup = <1 1 0 1>;
+			};
+
+			/* TAS2560 IRQ pin config, matching vendor GPIO200 */
+			tas2560_irq_cfg: tas2560-irq-cfg-pins {
+				pinctrl-single,pins = <
+					0x084 0x00 /* GPIO_200 SPK_IRQ */
+				>;
+				pinctrl-single,bias-pulldown = <0x00 0x02 0x00 0x02>;
+				pinctrl-single,bias-pullup = <0x01 0x01 0x00 0x01>;
+				pinctrl-single,drive-strength = <0x00 0x70>;
+				pinctrl-single,slew-rate = <0x00 0x80>;
 			};
 
 			/* I2C7 config */

@@ -796,6 +796,3 @@ void hi64xx_resmgr_dump(struct hi64xx_resmgr *resmgr)
 }
 EXPORT_SYMBOL(hi64xx_resmgr_dump);
 
-MODULE_DESCRIPTION("hi64xx resouce manager");
-MODULE_AUTHOR("dingqing <dingqing@hisilicon.com>");
-MODULE_LICENSE("GPL");

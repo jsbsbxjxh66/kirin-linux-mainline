@@ -1182,7 +1182,8 @@ int hi64xx_mbhc_init(struct snd_soc_component *codec,
 	ret = switch_dev_register(&priv->sdev);
 	if (ret) {
 		pr_err("%s : error registering switch device %d\n", __FUNCTION__, ret);
-		goto err_exit;
+		kfree(priv);
+		return ret;
 	}
 	wake_lock_init(&priv->wake_lock, WAKE_LOCK_SUSPEND, "hisi-64xx-mbhc");
 	wake_lock_init(&priv->micbias_wake_lock, WAKE_LOCK_SUSPEND, "hisi-64xx-mbhc-micbias");
@@ -1306,7 +1307,7 @@ mic_delay_wq_exit:
 	mutex_destroy(&priv->plug_mutex);
 	mutex_destroy(&priv->status_mutex);
 	mutex_destroy(&priv->saradc_mutex);
-err_exit:
+	switch_dev_unregister(&priv->sdev);
 	kfree(priv);
 	return ret;
 }
@@ -1326,7 +1327,11 @@ void hi64xx_mbhc_deinit(struct hi64xx_mbhc *mbhc)
 		hi64xx_irq_free_irq(priv->irqmgr, IRQ_BTNDOWN_ECO, priv);
 		hi64xx_irq_free_irq(priv->irqmgr, IRQ_BTNDOWN_COMP1, priv);
 		hi64xx_irq_free_irq(priv->irqmgr, IRQ_BTNUP_COMP1, priv);
+		hi64xx_irq_free_irq(priv->irqmgr, IRQ_BTNDOWN_COMP2, priv);
+		hi64xx_irq_free_irq(priv->irqmgr, IRQ_BTNUP_COMP2, priv);
 	}
+
+	switch_dev_unregister(&priv->sdev);
 
 	wake_lock_destroy(&priv->wake_lock);
 	wake_lock_destroy(&priv->micbias_wake_lock);
@@ -1346,6 +1351,3 @@ void hi64xx_mbhc_deinit(struct hi64xx_mbhc *mbhc)
 	kfree(priv);
 }
 
-MODULE_DESCRIPTION("hi64xx_mbhc");
-MODULE_AUTHOR("guzhengming <guzhengming@hisilicon.com>");
-MODULE_LICENSE("GPL");

@@ -142,5 +142,15 @@ struct st_fast_status{
 int32_t hi64xx_soundtrigger_init(enum codec_hifi_type type);
 void hi64xx_soundtrigger_dma_close(void);
 
+/* DSP-side hooks into the optional soundtrigger module. */
+struct hi64xx_soundtrigger_ops {
+	int32_t (*init)(enum codec_hifi_type type);
+	void (*close)(void);
+};
+
+int hi64xx_hifi_soundtrigger_init(enum codec_hifi_type type);
+void hi64xx_hifi_soundtrigger_close(void);
+void hi64xx_hifi_register_soundtrigger_ops(const struct hi64xx_soundtrigger_ops *ops);
+
 #endif /* end of _AUDIO_AUTO_TEST_ASP_CFG_H */
 

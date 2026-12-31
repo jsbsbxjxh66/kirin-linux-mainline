@@ -98,5 +98,13 @@ int get_handle_msg(int *socdsp_handle);
 int parameter_set_msg(int module_id, struct parameter_set *set_val);
 int soundtrigger_mailbox_init(void);
 void soundtrigger_mailbox_deinit(void);
+
+/* Soundtrigger mailbox commands used by the HiFi misc ioctl path. */
+struct soundtrigger_mailbox_ops {
+	int (*start_recognition_msg)(int module_id);
+	int (*stop_recognition_msg)(int module_id);
+	int (*parameter_set_msg)(int module_id, struct parameter_set *set_val);
+	int (*get_handle_msg)(int *socdsp_handle);
+};
 #endif
 

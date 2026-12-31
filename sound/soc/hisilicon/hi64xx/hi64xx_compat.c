@@ -81,6 +81,3 @@ void hi64xx_compat_deinit(void)
 }
 EXPORT_SYMBOL(hi64xx_compat_deinit);
 
-MODULE_DESCRIPTION("hisi codec controller");
-MODULE_AUTHOR("qupengcheng <qupengcheng@huawei.com>");
-MODULE_LICENSE("GPL");

@@ -410,6 +410,8 @@ unsigned long try_copy_to_user(void __user *to, const void *from, unsigned long 
 unsigned char *get_hifi_viradr(void);
 #endif
 enum hifi_dsp_platform_type hifi_misc_get_platform_type(void);
+struct soundtrigger_mailbox_ops;
+void hifi_lpp_register_st_ops(const struct soundtrigger_mailbox_ops *ops);
 
 #ifdef __cplusplus
 #if __cplusplus

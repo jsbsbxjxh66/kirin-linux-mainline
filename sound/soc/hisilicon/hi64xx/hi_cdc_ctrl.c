@@ -17,6 +17,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/of_platform.h>
 #include <linux/clk-provider.h>
+#include "hisi_audio_clk.h"
 #include <linux/timekeeping.h>
 #include <linux/mfd/hisi_pmic.h>
 #include <rdr_hisi_audio_adapter.h>
@@ -569,7 +570,7 @@ static int hi_cdcctrl_suspend(struct device *device)
 	}
 
 	pr_info("[%s:%d] usage_count:0x%x status:0x%x disable_depth:%d clk:%d \n",__FUNCTION__, __LINE__,
-		atomic_read(&(device->power.usage_count)), device->power.runtime_status, device->power.disable_depth, __clk_get_enable_count(priv->cdc_mclk));
+		atomic_read(&(device->power.usage_count)), device->power.runtime_status, device->power.disable_depth, hisi_audio_clk_enable_count(priv->cdc_mclk));
 
 	clk_disable_unprepare(priv->cdc_mclk);
 
@@ -604,7 +605,7 @@ static int hi_cdcctrl_resume(struct device *device)
 	}
 
 	pr_info("[%s:%d] usage_count:0x%x status:0x%x disable_depth:%d clk:%d \n",__FUNCTION__, __LINE__,
-		atomic_read(&(device->power.usage_count)), device->power.runtime_status, device->power.disable_depth, __clk_get_enable_count(priv->cdc_mclk));
+		atomic_read(&(device->power.usage_count)), device->power.runtime_status, device->power.disable_depth, hisi_audio_clk_enable_count(priv->cdc_mclk));
 
 	return 0;
 }
@@ -651,7 +652,7 @@ static int hi_cdcctrl_runtime_suspend(struct device *device)
 	clk_disable_unprepare(priv->cdc_mclk);
 
 	pr_info("[%s:%d] usage_count:0x%x status:0x%x disable_depth:%d clk:%d --\n",__FUNCTION__, __LINE__,
-		atomic_read(&(device->power.usage_count)), device->power.runtime_status, device->power.disable_depth, __clk_get_enable_count(priv->cdc_mclk));
+		atomic_read(&(device->power.usage_count)), device->power.runtime_status, device->power.disable_depth, hisi_audio_clk_enable_count(priv->cdc_mclk));
 
 	return 0;
 }
@@ -670,7 +671,7 @@ static int hi_cdcctrl_runtime_resume(struct device *device)
 	mdelay(5);
 
 	pr_info("[%s:%d] usage_count:0x%x status:0x%x disable_depth:%d clk:%d ++\n",__FUNCTION__, __LINE__,
-		atomic_read(&(device->power.usage_count)), device->power.runtime_status, device->power.disable_depth, __clk_get_enable_count(priv->cdc_mclk));
+		atomic_read(&(device->power.usage_count)), device->power.runtime_status, device->power.disable_depth, hisi_audio_clk_enable_count(priv->cdc_mclk));
 
 	return ret;
 }
@@ -698,18 +699,63 @@ static struct platform_driver hi_cdc_ctrl_driver = {
 	.remove		= hi_cdcctrl_remove,
 };
 
-static int __init hi_cdcctrl_init(void)
+int hisi_audio_hi_cdcctrl_init(void)
 {
 	return platform_driver_register(&hi_cdc_ctrl_driver);
 }
 
-static void __exit hi_cdcctrl_exit(void)
+void hisi_audio_hi_cdcctrl_exit(void)
 {
 	platform_driver_unregister(&hi_cdc_ctrl_driver);
 }
-fs_initcall_sync(hi_cdcctrl_init);
-module_exit(hi_cdcctrl_exit);
+
+extern int hisi_audio_hi64xx_irq_init(void);
+extern void hisi_audio_hi64xx_irq_exit(void);
+extern int hisi_audio_hi_cdcssi_init(void);
+extern void hisi_audio_hi_cdcssi_exit(void);
+extern int hisi_audio_asp_dma_init(void);
+extern void hisi_audio_asp_dma_exit(void);
+
+static int __init hi64xx_core_mod_init(void)
+{
+	int ret;
+
+	ret = hisi_audio_hi_cdcctrl_init();
+	if (ret)
+		return ret;
+	ret = hisi_audio_hi64xx_irq_init();
+	if (ret)
+		goto err_cdc;
+	ret = hisi_audio_hi_cdcssi_init();
+	if (ret)
+		goto err_irq;
+	ret = hisi_audio_asp_dma_init();
+	if (ret)
+		goto err_ssi;
+	return 0;
+
+err_ssi:
+	hisi_audio_hi_cdcssi_exit();
+err_irq:
+	hisi_audio_hi64xx_irq_exit();
+err_cdc:
+	hisi_audio_hi_cdcctrl_exit();
+	return ret;
+}
+
+static void __exit hi64xx_core_mod_exit(void)
+{
+	hisi_audio_asp_dma_exit();
+	hisi_audio_hi_cdcssi_exit();
+	hisi_audio_hi64xx_irq_exit();
+	hisi_audio_hi_cdcctrl_exit();
+}
+
+module_init(hi64xx_core_mod_init);
+module_exit(hi64xx_core_mod_exit);
 
 MODULE_DESCRIPTION("hisi codec controller");
 MODULE_AUTHOR("dingqing <dingqing@hisilicon.com>");
 MODULE_LICENSE("GPL");
+
+EXPORT_SYMBOL_GPL(hi_cdcctrl_get_pmu_mclk_status);

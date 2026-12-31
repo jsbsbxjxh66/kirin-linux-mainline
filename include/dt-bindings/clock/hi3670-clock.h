@@ -244,6 +244,7 @@
 #define HI3670_CLK_MUX_WD0			222
 #define HI3670_CLK_GATE_IPF			223
 #define HI3670_CLK_GATE_IPF_PSAM		224
+#define HI3670_CLK_GATE_CODECSSI		225
 
 /* clk in sctrl */
 #define HI3670_CLK_ANDGT_IOPERI			0

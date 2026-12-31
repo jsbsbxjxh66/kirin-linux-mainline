@@ -181,20 +181,15 @@ static struct platform_driver hw_soundtrigger_event_driver = {
 	.remove	= hw_soundtrigger_event_remove,
 };
 
-static int __init hw_soundtrigger_event_init(void)
+int hisi_audio_soundtrigger_event_init(void)
 {
 	logi("%s : huawei soundtrigger event init ok \n", __FUNCTION__);
 	return platform_driver_register(&hw_soundtrigger_event_driver);
 }
 
-static void __exit hw_soundtrigger_event_exit(void)
+void hisi_audio_soundtrigger_event_exit(void)
 {
 	platform_driver_unregister(&hw_soundtrigger_event_driver);
 }
 
-fs_initcall(hw_soundtrigger_event_init);
-module_exit(hw_soundtrigger_event_exit);
-
-MODULE_DESCRIPTION("hw_soundtrigger_event driver");
-MODULE_LICENSE("GPL");
 

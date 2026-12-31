@@ -2,9 +2,16 @@
 /*
  * Hi6421v600 PMIC clock gates
  *
- * The PMU audio clock is a gate bit in the PMIC register space, not in the
- * SoC CRG.  Keep it as a normal clock gate so the codec controller can use
- * the standard clk consumer API.
+ * The PMU audio clock and the 32 kHz output gate are gate bits in the PMIC
+ * register space, not in the SoC CRG.  Keep them as normal clock gates so
+ * the codec controller and the connectivity driver can use the standard clk
+ * consumer API.
+ *
+ * The MFD core creates a single platform device for the
+ * "hisilicon,hi6421v600-clk" compatible cell (the first available child
+ * node).  Walk all matching children of the PMIC node here so both the
+ * audio mclk and the 32 kHz connectivity clock are registered regardless of
+ * which child the MFD core picked.
  */
 
 #include <linux/clk-provider.h>
@@ -37,7 +44,7 @@ static void hi6421v600_clk_disable(struct clk_hw *hw)
 
 	ret = regmap_update_bits(priv->regmap, priv->reg, BIT(priv->bit), 0);
 	if (ret)
-		pr_warn("failed to gate PMU audio clock: %d\n", ret);
+		pr_warn("failed to gate PMIC clock: %d\n", ret);
 }
 
 static int hi6421v600_clk_is_enabled(struct clk_hw *hw)
@@ -58,16 +65,21 @@ static void hi6421v600_clkdev_drop(void *data)
 	clkdev_drop(data);
 }
 
+static void hi6421v600_clk_provider_remove(void *data)
+{
+	of_clk_del_provider(data);
+}
+
 static const struct clk_ops hi6421v600_clk_ops = {
 	.enable = hi6421v600_clk_enable,
 	.disable = hi6421v600_clk_disable,
 	.is_enabled = hi6421v600_clk_is_enabled,
 };
 
-static int hi6421v600_clk_probe(struct platform_device *pdev)
+static int hi6421v600_clk_register_one(struct device *dev,
+				       struct device_node *np,
+				       struct regmap *regmap)
 {
-	struct device *dev = &pdev->dev;
-	struct device_node *np = dev->of_node;
 	struct hi6421v600_clk *priv;
 	struct clk_init_data init;
 	struct clk_lookup *cl;
@@ -80,27 +92,23 @@ static int hi6421v600_clk_probe(struct platform_device *pdev)
 	if (!priv)
 		return -ENOMEM;
 
-	priv->regmap = dev_get_drvdata(dev->parent);
-	if (!priv->regmap) {
-		dev_err(dev, "parent PMIC regmap is not available\n");
-		return -ENODEV;
-	}
+	priv->regmap = regmap;
 
 	ret = of_property_read_u32_array(np, "hisilicon,clkgate", gate, 2);
 	if (ret) {
-		dev_err(dev, "missing hisilicon,clkgate\n");
+		dev_err(dev, "%pOF: missing hisilicon,clkgate\n", np);
 		return ret;
 	}
 	priv->reg = gate[0];
 	priv->bit = gate[1];
 	if (priv->bit > 7) {
-		dev_err(dev, "invalid clock gate bit %u\n", priv->bit);
+		dev_err(dev, "%pOF: invalid clock gate bit %u\n", np, priv->bit);
 		return -EINVAL;
 	}
 
 	parent_name = of_clk_get_parent_name(np, 0);
 	if (!parent_name) {
-		dev_err(dev, "failed to get parent clock\n");
+		dev_err(dev, "%pOF: failed to get parent clock\n", np);
 		return -EINVAL;
 	}
 
@@ -122,11 +130,15 @@ static int hi6421v600_clk_probe(struct platform_device *pdev)
 		return ret;
 	}
 
-	ret = devm_of_clk_add_hw_provider(dev, of_clk_hw_simple_get, &priv->hw);
+	ret = of_clk_add_hw_provider(np, of_clk_hw_simple_get, &priv->hw);
 	if (ret) {
-		dev_err(dev, "failed to add clock provider: %d\n", ret);
+		dev_err(dev, "failed to add clock provider for %pOF: %d\n",
+			np, ret);
 		return ret;
 	}
+	ret = devm_add_action_or_reset(dev, hi6421v600_clk_provider_remove, np);
+	if (ret)
+		return ret;
 
 	/*
 	 * Some vendor-derived consumers (the connectivity board driver) look
@@ -148,6 +160,49 @@ static int hi6421v600_clk_probe(struct platform_device *pdev)
 
 	dev_info(dev, "registered %s, gate 0x%x bit %u\n",
 		 clk_name, priv->reg, priv->bit);
+
+	return 0;
+}
+
+static int hi6421v600_clk_probe(struct platform_device *pdev)
+{
+	struct device *dev = &pdev->dev;
+	struct device_node *parent_np = dev->parent ? dev->parent->of_node : NULL;
+	struct device_node *np;
+	struct regmap *regmap;
+	int registered = 0;
+	int ret;
+
+	regmap = dev_get_drvdata(dev->parent);
+	if (!regmap) {
+		dev_err(dev, "parent PMIC regmap is not available\n");
+		return -ENODEV;
+	}
+
+	if (parent_np) {
+		for_each_available_child_of_node(parent_np, np) {
+			if (!of_device_is_compatible(np,
+					"hisilicon,hi6421v600-clk"))
+				continue;
+
+			ret = hi6421v600_clk_register_one(dev, np, regmap);
+			if (ret)
+				return ret;
+			registered++;
+		}
+	}
+
+	if (!registered && dev->of_node) {
+		ret = hi6421v600_clk_register_one(dev, dev->of_node, regmap);
+		if (ret)
+			return ret;
+		registered++;
+	}
+
+	if (!registered) {
+		dev_err(dev, "no hi6421v600 clock gate nodes found\n");
+		return -ENODEV;
+	}
 
 	return 0;
 }

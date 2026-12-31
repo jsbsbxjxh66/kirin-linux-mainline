@@ -5,10 +5,12 @@ config HI6402_CODEC
           Enables the HI6402 core driver.
 
 config HI6403_CODEC
-	tristate "Support HiSilicon Hi6403 Codec IC"
+	tristate "HiSilicon Hi64xx/Hi6403 codec controller core"
+	depends on HISILICON_PLATFORM_SLIMBUS
 	default n
 	help
-          Enables the HI6403 core driver.
+	  Enables the Hi64xx codec controller core driver (CDC controller,
+	  IRQ/resource manager, VAD and ASP DMA) used with the Hi6403 codec.
 
 config HI6402_MBHC_ANC
 	tristate "Support ANC for Hi6402 Codec"
