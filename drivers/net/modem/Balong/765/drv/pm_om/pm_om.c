@@ -296,7 +296,8 @@ void *bsp_pm_dump_get(u32 mod_id, u32 len)
 	return dump_area;
 }
 
-__init int bsp_pm_om_log_init(void)
+int bsp_pm_om_log_init(void);
+int bsp_pm_om_log_init(void)
 {
 	DRV_PM_OM_CFG_STRU nv_cfg = {0};
 	void *temp = NULL;
@@ -335,7 +336,8 @@ __init int bsp_pm_om_log_init(void)
 	return 0;
 }
 
-__init int bsp_pm_om_dump_init(void)
+int bsp_pm_om_dump_init(void);
+int bsp_pm_om_dump_init(void)
 {
 	long base_addr = 0;
 
@@ -428,8 +430,6 @@ int bsp_pm_info_stat_register(pm_info_cbfun pcbfun, struct pm_info_usr_data *usr
 /*lint -restore +e144 +e413 +e613 +e64 +e826*/
 
 /*lint --e{528}*/
-module_init(bsp_pm_om_log_init);        /*lint !e19 */
-arch_initcall_sync(bsp_pm_om_dump_init);/*lint !e19 */
 EXPORT_SYMBOL(bsp_pm_log_type);         /*lint !e19 */
 EXPORT_SYMBOL(bsp_pm_log);              /*lint !e19 */
 EXPORT_SYMBOL(pm_om_ctrl_get);          /*lint !e19 */

@@ -64,7 +64,14 @@ extern unsigned long simple_strtoul(const char *cp, char **endp, unsigned int ba
 struct socp_enc_dst_log_cfg g_stEncDstBufLogConfig = {NULL,0,0,10,false,10,false,0,0};
 struct socp_enc_dst_log_cfg g_stDeflateDstBufLogConfig = {NULL,0,0,10,false,10,false,0,0};
 u32 g_stDeflateState =0;
-socp_early_cfg_stru         g_stSocpEarlyCfg    = {NULL,0,0,0,0,0};
+/*
+ * Default to the DT-reserved mdmlog region (reserved-memory node "mdmlog"),
+ * the way the vendor bootloader does by passing modemlog_enable=1.  The
+ * early_param below still lets the kernel command line override this, and a
+ * built-in driver must take this path too: otherwise socp_memalloc_probe()
+ * runs before anything sets ulLogCfg and falls back to dma_alloc_coherent().
+ */
+socp_early_cfg_stru         g_stSocpEarlyCfg    = {NULL,0,0,0,0,SOCP_RESERVED_TRUE};
 socp_mem_reserve_stru       g_stSocpMemReserve  = {NULL,0,0,0,0};
 u32  g_stDeflateSetMode ;
 
@@ -88,7 +95,7 @@ extern struct platform_device *modem_socp_pdev;
 * 返 回 值  : 无
 *****************************************************************************/
 /* cov_verified_start */
-static int __init socp_logbuffer_sizeparse(char *pucChar)
+__maybe_unused static int __init socp_logbuffer_sizeparse(char *pucChar)
 {
     u32      ulBufferSize;
 
@@ -118,8 +125,9 @@ static int __init socp_logbuffer_sizeparse(char *pucChar)
     g_stSocpEarlyCfg.ulBufUsable  =  BSP_TRUE;
     return 0;
 }
+#ifndef MODULE
 early_param("mdmlogsize", socp_logbuffer_sizeparse);
-
+#endif
 /*****************************************************************************
 * 函 数 名  : socp_logbuffer_timeparse
 *
@@ -131,7 +139,7 @@ early_param("mdmlogsize", socp_logbuffer_sizeparse);
 *
 * 返 回 值  : 无
 *****************************************************************************/
-static int __init socp_logbuffer_timeparse(char *pucChar)
+__maybe_unused static int __init socp_logbuffer_timeparse(char *pucChar)
 {
     u32      ulTimeout;
 
@@ -152,9 +160,9 @@ static int __init socp_logbuffer_timeparse(char *pucChar)
 
     return 0;
 }
+#ifndef MODULE
 early_param("mdmlogtime", socp_logbuffer_timeparse);
-
-
+#endif
 /*****************************************************************************
 * 函 数 名  : socp_logbuffer_addrparse
 *
@@ -166,7 +174,7 @@ early_param("mdmlogtime", socp_logbuffer_timeparse);
 *
 * 返 回 值  : 无
 *****************************************************************************/
-static int __init socp_logbuffer_addrparse(char *pucChar)
+__maybe_unused static int __init socp_logbuffer_addrparse(char *pucChar)
 {
     unsigned long  ulBaseAddr;
 
@@ -187,7 +195,9 @@ static int __init socp_logbuffer_addrparse(char *pucChar)
 
     return 0;
 }
+#ifndef MODULE
 early_param("mdmlogbase", socp_logbuffer_addrparse);
+#endif
 /* cov_verified_stop */
 
 /*****************************************************************************
@@ -201,7 +211,7 @@ early_param("mdmlogbase", socp_logbuffer_addrparse);
 *
 * 返 回 值  : 成功与否
 *****************************************************************************/
-static int __init socp_logbuffer_logcfg(char *pucChar)
+__maybe_unused static int __init socp_logbuffer_logcfg(char *pucChar)
 {
     unsigned int  ulMemLogCfg;
 
@@ -213,8 +223,9 @@ static int __init socp_logbuffer_logcfg(char *pucChar)
 
     return 0;
 }
+#ifndef MODULE
 early_param("modemlog_enable", socp_logbuffer_logcfg);
-
+#endif
 /*lint -save -e785*/
 static const struct of_device_id socp_dev_of_memalloc_match[] = {
         {.compatible = "hisilicon,socp_balong_memalloc"},
@@ -233,22 +244,23 @@ static const struct of_device_id socp_dev_of_memalloc_match[] = {
 * 返 回 值  : 成功与否
 *****************************************************************************/
 
+static int socp_reserve_area_lookup(void);
+
 static int socp_memalloc_probe(struct platform_device *pdev)
 {
     u32 ulTimeout=0;
     s32 ret;
     struct device_node* dev ;
-    struct device *pdevice = &(pdev->dev);
 
     if(g_stSocpEarlyCfg.ulLogCfg)
     {
-        ret=of_reserved_mem_device_init(pdevice);
-        if(ret<0)
+        ret = socp_reserve_area_lookup();
+        if(ret < 0)
         {
-             socp_printf("socp_mem_device_init fail!/n" );
+             pr_err("modem socp reserved buffer unavailable: %d\n", ret);
              return ret;
         }
-		socp_printf( "socp_mem_device_init sucess!/n");
+        pr_info("modem socp reserved buffer usable\n");
     }
 	else
 	{
@@ -353,6 +365,55 @@ static const struct reserved_mem_ops socp_rmem_ops = {
 RESERVEDMEM_OF_DECLARE(hisilicon, "hisi_mdmlog", &socp_rmem_ops);
 /*lint -restore +e611*/
 
+/*
+ * RESERVEDMEM_OF_DECLARE() is only processed for built-in code, so the
+ * node_init callback above never runs for this loadable module and
+ * of_reserved_mem_device_init() fails with -EINVAL.  The reserved_mem[]
+ * entry itself is created at boot time, so look it up directly and use
+ * the DT reserved mdmlog buffer instead of falling back to dmalloc.
+ */
+static int socp_reserve_area_lookup(void)
+{
+    struct device_node *np;
+    struct reserved_mem *rmem;
+
+    if (BSP_TRUE == g_stSocpMemReserve.ulBufUsable)
+        return 0;
+
+    np = of_find_node_by_name(NULL, "mdmlog");
+    if (!np)
+        return -ENODEV;
+
+    if (!of_device_is_available(np)) {
+        of_node_put(np);
+        return -ENODEV;
+    }
+
+    rmem = of_reserved_mem_lookup(np);
+    of_node_put(np);
+    if (!rmem)
+        return -ENODEV;
+
+    if (!rmem->base || (rmem->base % 8)) {
+        pr_err("reserved mdmlog base 0x%llx is invalid\n",
+               (unsigned long long)rmem->base);
+        return -EINVAL;
+    }
+    if ((rmem->size < SOCP_MAX_MEM_SIZE) || (rmem->size % 8)) {
+        pr_err("reserved mdmlog size 0x%llx is invalid\n",
+               (unsigned long long)rmem->size);
+        return -EINVAL;
+    }
+
+    g_stSocpMemReserve.ulPhyBufferAddr = (unsigned long)rmem->base;
+    g_stSocpMemReserve.ulBufferSize = (unsigned int)rmem->size;
+    g_stSocpMemReserve.ulBufUsable = BSP_TRUE;
+
+    pr_info("reserved mdmlog buffer base 0x%llx size 0x%llx\n",
+            (unsigned long long)rmem->base, (unsigned long long)rmem->size);
+    return 0;
+}
+
 void *socp_logbuffer_memremap(unsigned long phys_addr, size_t size)
 {
     unsigned long i;
@@ -398,11 +459,14 @@ void *socp_logbuffer_memremap(unsigned long phys_addr, size_t size)
 *
 * 返 回 值  : 无
 *****************************************************************************/
-static int __init socp_logbuffer_mmap(void)
+int socp_logbuffer_mmap(void);
+int socp_logbuffer_mmap(void)
 {
     /*step1: if logcfg is on, mmap kernel reserved memory */
     if(SOCP_RESERVED_TRUE == g_stSocpEarlyCfg.ulLogCfg)
     {
+        if (BSP_TRUE != g_stSocpMemReserve.ulBufUsable)
+            (void)socp_reserve_area_lookup();
         if(BSP_TRUE == g_stSocpMemReserve.ulBufUsable)
         {
             /* 映射虚拟地址 */
@@ -457,7 +521,6 @@ static int __init socp_logbuffer_mmap(void)
     return BSP_OK;
 }
 
-arch_initcall(socp_logbuffer_mmap); 
 
 
 /* log2.0 2014-03-19 Begin:*/

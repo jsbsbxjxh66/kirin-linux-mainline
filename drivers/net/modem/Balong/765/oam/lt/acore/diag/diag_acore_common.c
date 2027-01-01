@@ -792,10 +792,10 @@ int diag_debug_open(struct inode *inode, struct file *filp)
 
 static ssize_t diag_debug_read(struct file *file, char __user *ubuf, size_t cnt, loff_t *ppos)
 {
-    printk("usage:\n");
-    printk("\t echo cmd [param1] [param2] ... [paramN] > /sys/kernel/debug/modem_diag/diag\n");
-    printk("cmd list:\n");
-    printk("\t DIAG_ALL --- save all diag debug infomation.\n");
+    pr_info("usage:\n");
+    pr_info("\t echo cmd [param1] [param2] ... [paramN] > /sys/kernel/debug/modem_diag/diag\n");
+    pr_info("cmd list:\n");
+    pr_info("\t DIAG_ALL --- save all diag debug infomation.\n");
     return 0;
 }
 

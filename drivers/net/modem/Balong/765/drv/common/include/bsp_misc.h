@@ -141,15 +141,15 @@ typedef struct s_sc_status_stru
 }sc_status_stru;
 
 #define sc_printf(fmt, ...) \
-    bsp_trace(BSP_LOG_LEVEL_ERROR,BSP_MODU_SC,"[sc]: <%s> line = %d  "fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
+    bsp_trace(BSP_LOG_LEVEL_ERROR,BSP_MODU_SC,"%s:%d: " fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
 #define sc_warn_printf(fmt, ...) \
-    bsp_trace(BSP_LOG_LEVEL_WARNING,BSP_MODU_SC,"[sc]: <%s> line = %d  "fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
+    bsp_trace(BSP_LOG_LEVEL_WARNING,BSP_MODU_SC,"%s:%d: " fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
 #define sc_info_printf(fmt, ...) \
-    bsp_trace(BSP_LOG_LEVEL_INFO,BSP_MODU_SC,"[sc]: <%s> line = %d  "fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
+    bsp_trace(BSP_LOG_LEVEL_INFO,BSP_MODU_SC,"%s:%d: " fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
 #define sc_debug_printf(fmt, ...) \
-    bsp_trace(BSP_LOG_LEVEL_DEBUG,BSP_MODU_SC,"[sc]: <%s> line = %d  "fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
+    bsp_trace(BSP_LOG_LEVEL_DEBUG,BSP_MODU_SC,"%s:%d: " fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
 #define sc_error_printf(fmt, ...) \
-    bsp_trace(BSP_LOG_LEVEL_ERROR,BSP_MODU_SC,"[sc]: <%s> line = %d  "fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
+    bsp_trace(BSP_LOG_LEVEL_ERROR,BSP_MODU_SC,"%s:%d: " fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
 #ifdef CONFIG_SC
 s32 bsp_sc_init(void);
 s32 bsp_sc_kernel_init(void);

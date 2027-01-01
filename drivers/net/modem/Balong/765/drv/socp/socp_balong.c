@@ -1389,11 +1389,8 @@ s32 socp_create_task( s8 * puchName,
     }
 
     param.sched_priority = u32Priority;
-    if (BSP_OK != sched_setscheduler(tsk, SCHED_FIFO, &param))
-    {
-        socp_printf("\nsocp_create_task: Creat Task %s ID %p sched_setscheduler Error", puchName, pu32TaskID);
-        return BSP_ERROR;
-    }
+    sched_set_fifo(tsk);
+    (void)param;
 
     *pu32TaskID = (unsigned long)tsk;
 
@@ -1881,6 +1878,7 @@ static struct platform_driver socp_driver = {
 *
 * 返 回 值  : 初始化成功的标识码
 *****************************************************************************/
+s32 socp_init(void);
 s32 socp_init(void)
 {
     s32 ret;
@@ -2989,7 +2987,7 @@ s32 bsp_socp_set_timeout(SOCP_TIMEOUT_EN_ENUM_UIN32 eTmOutEn, u32 u32Timeout)
 
         case SOCP_TIMEOUT_TRF:
         {
-            printk(KERN_ERR"bsp_socp_set_timeout 0x%x.\n", u32newtime);
+            pr_err("bsp_socp_set_timeout 0x%x.\n", u32newtime);
             
             if(SOCP_REG_GETBITS(SOCP_REG_GBLRST, 4, 1))
             {
@@ -4791,12 +4789,12 @@ void show_socp_enc_dst_stat(void)
 
     for(i=0;i<SOCP_MAX_ENC_DST_COUNT;i++)
     {
-        printk("\r **********stat %d count************ \r\n",i);
-        printk("Int   Start  : 0x%x,  End  : 0x%x ,Slice :0x%x\n",g_stEncDstStat[count].ulIntStartSlice,g_stEncDstStat[count].ulIntEndSlice,g_stEncDstStat[count].ulIntEndSlice-g_stEncDstStat[count].ulIntStartSlice);
-        printk("Task  Start  : 0x%x,  End  : 0x%x ,Slice :0x%x\n",g_stEncDstStat[count].ulTaskStartSlice,g_stEncDstStat[count].ulTaskEndSlice,g_stEncDstStat[count].ulTaskEndSlice-g_stEncDstStat[count].ulTaskStartSlice);
-        printk("Read  Start  : 0x%x,  End  : 0x%x ,Slice :0x%x\n",g_stEncDstStat[count].ulReadDoneStartSlice,g_stEncDstStat[count].ulReadDoneEndSlice,g_stEncDstStat[count].ulReadDoneEndSlice-g_stEncDstStat[count].ulReadDoneStartSlice);
-        printk("Int  ==> Task 0x%x\n",g_stEncDstStat[count].ulTaskStartSlice-g_stEncDstStat[count].ulIntStartSlice);
-        printk("Task  ==> Read 0x%x\n",g_stEncDstStat[count].ulReadDoneStartSlice-g_stEncDstStat[count].ulTaskEndSlice);
+        pr_info("\r **********stat %d count************ \r\n",i);
+        pr_info("Int   Start  : 0x%x,  End  : 0x%x ,Slice :0x%x\n",g_stEncDstStat[count].ulIntStartSlice,g_stEncDstStat[count].ulIntEndSlice,g_stEncDstStat[count].ulIntEndSlice-g_stEncDstStat[count].ulIntStartSlice);
+        pr_info("Task  Start  : 0x%x,  End  : 0x%x ,Slice :0x%x\n",g_stEncDstStat[count].ulTaskStartSlice,g_stEncDstStat[count].ulTaskEndSlice,g_stEncDstStat[count].ulTaskEndSlice-g_stEncDstStat[count].ulTaskStartSlice);
+        pr_info("Read  Start  : 0x%x,  End  : 0x%x ,Slice :0x%x\n",g_stEncDstStat[count].ulReadDoneStartSlice,g_stEncDstStat[count].ulReadDoneEndSlice,g_stEncDstStat[count].ulReadDoneEndSlice-g_stEncDstStat[count].ulReadDoneStartSlice);
+        pr_info("Int  ==> Task 0x%x\n",g_stEncDstStat[count].ulTaskStartSlice-g_stEncDstStat[count].ulIntStartSlice);
+        pr_info("Task  ==> Read 0x%x\n",g_stEncDstStat[count].ulReadDoneStartSlice-g_stEncDstStat[count].ulTaskEndSlice);
         count = (count+1)%SOCP_MAX_ENC_DST_COUNT;
     }
 }
@@ -4950,7 +4948,6 @@ u32 socp_is_encdst_chan_empty(void)
     return chanSet;
 }
 
-module_init(socp_init);
 
 
 

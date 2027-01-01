@@ -251,6 +251,38 @@
 				  0x10000 0x10000 0x10000 0x10000 0x2000 0x40000>;
 	};
 
+	/*
+	 * Exception-trace area layout consumed by rdr_exception_trace_init():
+	 * a small AP area plus the BL31 area (values from the retail DTB).
+	 */
+	exceptiontrace {
+		compatible = "hisilicon,exceptiontrace";
+		area_num = <2>;
+		area_names = "AP", "BL31";
+		area_sizes = <0x200 0x3f100>;
+		status = "okay";
+	};
+
+	/*
+	 * The RDR field/trace code reads fpga_flag from the vendor "hisifb"
+	 * node; display is DRM/DPE here, so provide a minimal stub.  Keep it
+	 * disabled so hisi_bootup_keypoint (which also keys off this node's
+	 * availability) stays off until its PMIC keypoint writes are tested.
+	 */
+	hisifb {
+		compatible = "hisilicon,hisifb";
+		fpga_flag = <0>;
+		status = "disabled";
+	};
+
+	/* DFX partition sizes consumed by rdr_dump_core. */
+	dfx_partition {
+		compatible = "hisilicon,dfx_partition";
+		dfx_module_num = <2>;
+		dfx_noreboot_size = <0x700000>;
+		dfx_zerohung_size = <0x10000>;
+	};
+
 	rdr_ap_adapter {
 		compatible = "hisilicon,rdr_ap_adapter";
 		reg-dump-regions = <4>;
@@ -1173,6 +1205,8 @@
 		#size-cells = <0>;
 
 		light {
+			#address-cells = <1>;
+			#size-cells = <0>;
 			als2 {
 				compatible = "huawei,rohm_rpr531_als";
 				status = "ok";
@@ -1199,6 +1233,8 @@
 		};
 
 		proximity {
+			#address-cells = <1>;
+			#size-cells = <0>;
 			ps2 {
 				compatible = "huawei,rohm_rpr531_ps";
 				status = "ok";
@@ -1229,6 +1265,8 @@
 		};
 
 		gsensor {
+			#address-cells = <1>;
+			#size-cells = <0>;
 			acc3 {
 				compatible = "huawei,acc_lsm6ds3-c";
 				status = "ok";
@@ -1266,6 +1304,8 @@
 		};
 
 		gyroscope {
+			#address-cells = <1>;
+			#size-cells = <0>;
 			gyro3 {
 				compatible = "huawei,st-lsm6ds3-c";
 				status = "ok";
@@ -1292,6 +1332,8 @@
 		};
 
 		compass {
+			#address-cells = <1>;
+			#size-cells = <0>;
 			mag3 {
 				compatible = "huawei,akm-akm09918";
 				status = "ok";
@@ -2402,29 +2444,32 @@
  */
 
 /* ---- modem / Balong co-processor ------------------------------------- */
-&ipc_hisi_modem { status = "disabled"; };
-&ipc_hisi_modem_s { status = "disabled"; };
-&ipc_hisi_v230_mdm { status = "disabled"; };
-&cp_reset_app { status = "disabled"; };
-&hds_balong { status = "disabled"; };
-&mperf_balong { status = "disabled"; };
-&smntn_type { status = "disabled"; };
-&ap_sec_access_mdmddr { status = "disabled"; };
-&hardware_adapt { status = "disabled"; };
-&watchdog_app { status = "disabled"; };
-&ipf1 { status = "disabled"; };
-&psam1 { status = "disabled"; };
-&sysctrl_app { status = "disabled"; };
-&socp_app { status = "disabled"; };
-&socp_mem { status = "disabled"; };
-&{/icc_channels_app} { status = "disabled"; };
-&{/timer_device} { status = "disabled"; };
-&{/timerslice@fff0a000} { status = "disabled"; };
-&{/timer_stamp@fff0a000} { status = "disabled"; };
-&{/hrttimer_app@fff08000} { status = "disabled"; };
-&{/softtimer_type_support} { status = "disabled"; };
-&{/sysctrl_fiq} { status = "disabled"; };
-&{/pmic_ocp_modem} { status = "disabled"; };
+/* All modem nodes are enabled explicitly so the module probes them. */
+&ipc_hisi_modem { status = "okay"; };
+&ipc_hisi_modem_s { status = "okay"; };
+&ipc_hisi_v230_mdm { status = "okay"; };
+&cp_reset_app { status = "okay"; };
+&hds_balong { status = "okay"; };
+&mperf_balong { status = "okay"; };
+&smntn_type { status = "okay"; };
+&ap_sec_access_mdmddr { status = "okay"; };
+&hardware_adapt { status = "okay"; };
+&watchdog_app { status = "okay"; };
+&ipf1 { status = "okay"; };
+&psam1 { status = "okay"; };
+&sysctrl_app { status = "okay"; };
+&socp_app { status = "okay"; };
+&socp_mem { status = "okay"; };
+&{/icc_channels_app} { status = "okay"; };
+&{/timer_device} { status = "okay"; };
+&{/timerslice@fff0a000} { status = "okay"; };
+&{/timer_stamp@fff0a000} { status = "okay"; };
+&{/hrttimer_app@fff08000} { status = "okay"; };
+&{/softtimer_type_support} { status = "okay"; };
+&{/sysctrl_fiq} { status = "okay"; };
+&{/pmic_ocp_modem} { status = "okay"; };
+&hisi_ads { status = "okay"; };
+
 
 /* ---- connectivity combo (Wi-Fi / BT / GPS) --------------------------- */
 /*
@@ -2504,7 +2549,11 @@
 &i2c4 { status = "okay"; };	/* TAS2560 smart amplifier on i2c4 @0x4c */
 &i2c6 { status = "disabled"; };
 &dma0 { status = "disabled"; };
-&{/soc/hwspinlock} { status = "disabled"; };
+/*
+ * The ABB clock vote driver takes the dedicated ABB hwspinlock (id 9) so
+ * that AP and LPM3 updates of SCTRL SCBAKDATA12 cannot race.
+ */
+&{/soc/hwspinlock} { status = "okay"; };
 &hkadc { status = "disabled"; };
 
 /* ---- misc board devices ---------------------------------------------- */
@@ -2541,10 +2590,12 @@
 &{/shell-front} { status = "disabled"; };
 &{/shell-back} { status = "disabled"; };
 &{/ambient} { status = "disabled"; };
-&{/trusted_core} { status = "disabled"; };
-&{/secs_power_ctrl} { status = "disabled"; };
-&{/rdr} { status = "disabled"; };
-&{/rdr_ap_adapter} { status = "disabled"; };
+/* TEEOS is needed by the modem SECBOOT loader; probe it again. */
+&{/trusted_core} { status = "okay"; };
+/* SECS power/clock for the TEEOS SMC path (modem SECBOOT). */
+&{/secs_power_ctrl} { status = "okay"; };
+&{/rdr} { status = "okay"; };
+&{/rdr_ap_adapter} { status = "okay"; };
 &{/bl31-kernel-shared-memory} { status = "disabled"; };
 /*
  * SPMI/PMIC is needed by the Hi1102 board driver and the audio stack:

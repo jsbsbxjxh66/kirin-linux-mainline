@@ -22,11 +22,11 @@ void balong_bbp_get_om_info(int print_enable)
     u32 cmd_num = sizeof(bbpom_cmd)/sizeof(bbpom_cmd[0]);
     u32 reg_num = sizeof(bbpom_apscreg)/sizeof(bbpom_apscreg[0]);
 
-    printk(KERN_ERR"balong_bbp_dump_hook in...\n");
+    pr_err("balong_bbp_dump_hook in...\n");
 
     pctrl_addr = ioremap(BBP_PCTRL_OM_BASE_ADDR, BBP_PCTRL_OM_BASE_SIZE);
     if (!pctrl_addr) {
-        printk(KERN_ERR"fail to ioremap\n");
+        pr_err("fail to ioremap\n");
         return;
     }
 
@@ -40,7 +40,7 @@ void balong_bbp_get_om_info(int print_enable)
         }
 
         if ((!g_bbp_acore_om_info_addr) || (print_enable)) {
-            printk(KERN_ERR"BBP om info, cmd: %08X, data:%08X\n", i, value);
+            pr_err("BBP om info, cmd: %08X, data:%08X\n", i, value);
         }
     }
 
@@ -50,13 +50,13 @@ void balong_bbp_get_om_info(int print_enable)
             writel(value, g_bbp_acore_om_info_addr + (cmd_num + i + 1)*4);
         }
         if ((!g_bbp_acore_om_info_addr) || (print_enable)) {
-            printk(KERN_ERR"BBP om info, reg: %08X, data:%08X\n", bbpom_apscreg[i], value);
+            pr_err("BBP om info, reg: %08X, data:%08X\n", bbpom_apscreg[i], value);
         }
     }
 
     iounmap(pctrl_addr);
 
-    printk(KERN_ERR"balong_bbp_dump_hook out...\n");
+    pr_err("balong_bbp_dump_hook out...\n");
 }
 
 void balong_bbp_dump_hook(void)

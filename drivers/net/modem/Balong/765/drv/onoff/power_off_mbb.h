@@ -58,8 +58,8 @@
 #define POWER_OFF_MONITOR_TIMEROUT      (5000) /*ms*/
 
 #ifndef MBB_COMMON
-#define bsp_log_print printk
-#define bsp_log_print_and_save printk
+#define bsp_log_print(fmt, ...) pr_info(fmt, ##__VA_ARGS__)
+#define bsp_log_print_and_save(fmt, ...) pr_info(fmt, ##__VA_ARGS__)
 #endif
 
 /****:********************************************************

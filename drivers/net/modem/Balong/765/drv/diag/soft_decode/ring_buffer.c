@@ -527,12 +527,11 @@ int diag_RingBufferNBytes( OM_RING_ID ringId )
     return (n);
 }
 
-int __init diag_ring_buffer_init(void);
-int __init diag_ring_buffer_init(void)
+int diag_ring_buffer_init(void);
+int diag_ring_buffer_init(void)
 {
     spin_lock_init(&g_stDiagStaticMemSpinLock);
     return BSP_OK;
 }
-module_init(diag_ring_buffer_init);
 
 

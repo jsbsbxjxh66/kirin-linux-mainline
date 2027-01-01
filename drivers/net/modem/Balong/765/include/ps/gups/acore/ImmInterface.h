@@ -128,7 +128,19 @@ extern IMM_ZC_STRU* IMM_ZcStaticAlloc_Debug(unsigned short usFileID, unsigned sh
 
 
 
-#define IMM_ZcLargeMemAlloc(ulLen)  dev_alloc_skb((ulLen))
+/*
+ * The IMM zero-copy skb is handed to the modem as a raw physical address:
+ * AdsDownLink/AdsUpLink call virt_to_phys() on both skb->data and the skb
+ * itself, and the CCPU/IPF DMA engine then reads/writes that memory.  This
+ * kernel also has RAM in the 8 GiB bank (ZONE_NORMAL), so a plain
+ * dev_alloc_skb() can return a buffer above 4 GiB that the modem cannot
+ * address (the same class of bug as the Hi1102 SDIO bounce fix).  Allocate
+ * these skbs from ZONE_DMA32: DMA32 is empty on this board, so both the
+ * data buffer and the sk_buff head fall back to ZONE_DMA (below 4 GiB),
+ * matching the TEEK staging buffer.
+ */
+#define IMM_ZcLargeMemAlloc(ulLen) \
+	__dev_alloc_skb((ulLen), GFP_ATOMIC | __GFP_DMA32)
 
 
 extern IMM_ZC_STRU * IMM_ZcDataTransformImmZc_Debug(unsigned short usFileID,

@@ -278,11 +278,11 @@ static inline void print_dpm_device_info(void)
             return;
         }
         if(strlen(device_info->device_name)>dpm_debug_char_num){
-            printk(KERN_ERR"print cdpm get an err name \n");
+            pr_err("print cdpm get an err name \n");
             break;
         }
         if((count+50) > print_buf_size){
-            printk(KERN_ERR"print cdpm, count=%d, buf no mem\n",(int)count);
+            pr_err("print cdpm, count=%d, buf no mem\n",(int)count);
             break;
         }
         count += snprintf(print_buf+count,(size_t)(print_buf_size-count),"%s(%d,%d,%d),"\
@@ -292,7 +292,7 @@ static inline void print_dpm_device_info(void)
     }
     count += snprintf(print_buf+count,(size_t)(print_buf_size-count),"\n");/* [false alarm]:ÆÁ±ÎFortify */
 
-    printk(KERN_ERR"%s",print_buf);
+    pr_err("%s",print_buf);
 }
 static inline void print_ccpu_wakeup_irq_info(void)
 {/*lint --e{737} suppress snprintf return value turn to unsigned int, TODO*/
@@ -304,11 +304,11 @@ static inline void print_ccpu_wakeup_irq_info(void)
 	for(i=0;i<ret;i++)
 	{
 		if(strlen((wakeirq_debug_addr+i)->name)>dpm_debug_char_num){
-			printk(KERN_ERR"print cwakelock get an err name \n");
+			pr_err("print cwakelock get an err name \n");
 			break;
 		}
 		if((cnt+30) > print_buf_size){
-			printk(KERN_ERR"print cwakelock, count=%d, buf no mem\n",cnt);
+			pr_err("print cwakelock, count=%d, buf no mem\n",cnt);
 			break;
 		}
 		cnt += snprintf((char*)print_buf+cnt,(size_t)(print_buf_size-cnt),"%s(%d),",\
@@ -316,7 +316,7 @@ static inline void print_ccpu_wakeup_irq_info(void)
 			(wakeirq_debug_addr+i)->wake_cnt);
 	}
 	cnt += snprintf((char*)print_buf+cnt,(size_t)(print_buf_size-cnt),"\n");
-	printk(KERN_ERR"%s",print_buf);
+	pr_err("%s",print_buf);
 }
 static inline void print_ccpu_wakelock_info(void)
 {/*lint --e{737} suppress snprintf return value turn to unsigned int, TODO*/
@@ -329,13 +329,13 @@ static inline void print_ccpu_wakelock_info(void)
 		cnt += snprintf((char*)print_buf+cnt,(size_t)(print_buf_size-cnt),"%s(%d,0x%x),", wakelock_name[i],(ret>>i)&0x1,readl(g_pmom_debug.cdrx_dump_addr+CDRX_DUMP_WAKELOCK_TIME_OFFSET+0x4*i));
 	}
 	cnt += snprintf((char*)print_buf+cnt,(size_t)(print_buf_size-cnt),"\n");
-	printk(KERN_ERR"%s",print_buf);
+	pr_err("%s",print_buf);
 }
 
 
 static inline void print_ccpu_pm_info(void)
 {/*lint --e{826} suppress pointer-to-pointer conversion*/
-	printk(KERN_ERR"[C SR]pm:in cnt:(%d),out cnt:(%d),dpm fail cnt:(%d),gic fail cnt:(%d),sleep total(0x%x),wake total(0x%x),last waked by %s\n"\
+	pr_err("[C SR]pm:in cnt:(%d),out cnt:(%d),dpm fail cnt:(%d),gic fail cnt:(%d),sleep total(0x%x),wake total(0x%x),last waked by %s\n"\
 		,*((u32 *)(g_pmom_debug.cdrx_dump_corepm_addr + PM_ENTER_COUNT)) \
 		,*((u32 *)(g_pmom_debug.cdrx_dump_corepm_addr + PM_OUT_COUNT)) \
 		,*((u32 *)(g_pmom_debug.cdrx_dump_corepm_addr + PM_DPM_FAIL_COUNT))\
@@ -343,7 +343,7 @@ static inline void print_ccpu_pm_info(void)
 		,*((u32 *)(g_pmom_debug.cdrx_dump_corepm_addr + PM_SYS_SLEEP_TOTAL_TIME)) \
 		,*((u32 *)(g_pmom_debug.cdrx_dump_corepm_addr + PM_SYS_WORK_TOTAL_TIME))\
 		,(char*)((g_pmom_debug.cdrx_dump_corepm_addr + WAKEUP_LATEST_INTER_NAME)));
-	printk(KERN_ERR"[C SR]pm slice(start,end):sleep (0x%x, 0x%x), wake (0x%x, 0x%x)\n"\
+	pr_err("[C SR]pm slice(start,end):sleep (0x%x, 0x%x), wake (0x%x, 0x%x)\n"\
 		,*((u32 *)(g_pmom_debug.cdrx_dump_corepm_addr + STAMP_PM_SUSPEND_START)) \
 		,*((u32 *)(g_pmom_debug.cdrx_dump_corepm_addr + STAMP_AFTER_SEND_IPC)) \
 		,*((u32 *)(g_pmom_debug.cdrx_dump_corepm_addr + STAMP_PWRUP_CODE_BEGIN)) \
@@ -371,7 +371,7 @@ static inline void print_ccpu_ipc_info(void)
 	}
 	/* coverity[secure_coding] */
 	cnt += snprintf((char*)print_buf+cnt,(size_t)(print_buf_size-cnt),"\n");
-	printk(KERN_ERR"%s",print_buf);
+	pr_err("%s",print_buf);
 }
 
 static inline void print_ccpu_icc_info(void)
@@ -387,7 +387,7 @@ static inline void print_ccpu_icc_info(void)
 	}
 	/* coverity[secure_coding] */
 	cnt += snprintf((char*)print_buf+cnt,(size_t)(print_buf_size-cnt),"\n");
-	printk(KERN_ERR"%s",print_buf);
+	pr_err("%s",print_buf);
 }
 
 
@@ -395,7 +395,7 @@ static inline void print_ccpu_icc_info(void)
 void print_ccpu_lowpower_info(void);
 void print_ccpu_lowpower_info(void)
 {
-	printk(KERN_ERR"[C SR]current slice:0x%x, mem phy:0x%pK, virt:0x%pK\n",
+	pr_err("[C SR]current slice:0x%x, mem phy:0x%pK, virt:0x%pK\n",
         bsp_get_slice_value(), bsp_dump_get_field_phy_addr(DUMP_CP_DRX), g_pmom_debug.cdrx_dump_addr);
 	print_ccpu_wakelock_info();
 	print_ccpu_pm_info();
@@ -455,7 +455,7 @@ void pm_wakeup_init(void)
 		dump_base = (char *)bsp_dump_get_field_addr(DUMP_CP_DRX);
 		if(NULL == dump_base)
 		{
-			printk(KERN_ERR"notice: cp drx dump is not ready, try again in S/R\n");
+			pr_err("notice: cp drx dump is not ready, try again in S/R\n");
 			return;
 		}
         g_pmom_debug.cdrx_dump_addr        = (void*)dump_base;
@@ -671,7 +671,7 @@ static int pm_info_probe(struct platform_device *pdev)
     }
     if (ret)
     {
-        printk("fail to creat balong modem pm info sysfs\n");
+        pr_info("fail to creat balong modem pm info sysfs\n");
         return ret;
     }
 
@@ -703,14 +703,14 @@ int balong_modem_pm_info_init(void)
     ret = platform_device_register(&balong_modem_pm_info_device);
     if(ret)
     {
-        printk("register balong modem info device fail\n");
+        pr_info("register balong modem info device fail\n");
         return ret;
     }
 
     ret = platform_driver_register(&balong_modem_pm_info_drv);
     if(ret)
     {
-        printk("register balong modem info driver fail\n");
+        pr_info("register balong modem info driver fail\n");
         platform_device_unregister(&balong_modem_pm_info_device);
     }
 
@@ -765,7 +765,7 @@ int pm_om_debug_init(void)
 	g_pmom_debug.stat.logt_print_sw = ctrl->log.smem->nv_cfg.reserved;
 	ret = balong_modem_pm_info_init();
 	if(ret)
-		printk("balong modem info driver init fail\n");
+		pr_info("balong modem info driver init fail\n");
 	g_pmom_debug.ctrl = ctrl;
 	ctrl->debug = (void *)&g_pmom_debug;
 	pm_wakeup_init();

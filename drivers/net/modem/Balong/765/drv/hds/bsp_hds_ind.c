@@ -84,7 +84,7 @@ static inline void * bsp_MemPhyToVirt(u8 *pucCurPhyAddr, u8 *pucPhyStart, u8 *pu
 {
     if((pucCurPhyAddr < pucPhyStart) || (pucCurPhyAddr >= (pucPhyStart+ulBufLen)))
     {
-        printk(KERN_ERR "bsp_MemPhyToVirt fail!\n");
+        pr_err( "bsp_MemPhyToVirt fail!\n");
         return HDS_NULL;
     }
     return (void *)((pucCurPhyAddr - pucPhyStart) + pucVirtStart);
@@ -119,7 +119,7 @@ s32 bsp_log_write_socp_chan(u8* data,u32 len)
     SOCP_BUFFER_RW_STRU wbuf = {NULL,};
     if( HDS_OK != bsp_socp_get_write_buff(SOCP_CODER_SRC_LOG_IND, &wbuf))
     {
-       printk(KERN_ERR "get print buffer fail,chan=0x%x,len=0x%x\n", SOCP_CODER_SRC_LOG_IND, len);
+       pr_err( "get print buffer fail,chan=0x%x,len=0x%x\n", SOCP_CODER_SRC_LOG_IND, len);
        return HDS_ERR;
     }
 
@@ -131,7 +131,7 @@ s32 bsp_log_write_socp_chan(u8* data,u32 len)
         //LOG_FLUSH_CACHE(wbuf.pBuffer, (unsigned long)len);
         if(HDS_OK != bsp_socp_write_done(SOCP_CODER_SRC_LOG_IND, len))
         {
-            printk(KERN_ERR "[hds]socp write done fail!\n");
+            pr_err( "[hds]socp write done fail!\n");
             return HDS_ERR;
         }
     }
@@ -147,14 +147,14 @@ s32 bsp_log_write_socp_chan(u8* data,u32 len)
 
             if(HDS_OK != bsp_socp_write_done(SOCP_CODER_SRC_LOG_IND, len))
             {
-                printk(KERN_ERR "[hds]socp rb write done fail!\n");
+                pr_err( "[hds]socp rb write done fail!\n");
                 return HDS_ERR;
             }
         }
     }
     else
     {
-        printk(KERN_ERR"socp buffer not enough!\n");
+        pr_err("socp buffer not enough!\n");
         return HDS_ERR;
     }
 
@@ -177,14 +177,14 @@ s32 bsp_transreport(TRANS_IND_STRU *pstData)
     /*判断工具连接状态、开关状态*/
     if(0 == g_translog_conn)
     {
-       printk(KERN_ERR"hids not conn(%d)!\n",g_translog_conn);
+       pr_err("hids not conn(%d)!\n",g_translog_conn);
        return HDS_TRANS_SW_ERR;
     }
 
     /*入参检查*/
     if((NULL == pstData)||(NULL == pstData->pData)||(0 == pstData->ulLength) || ((pstData->ulLength) > (TRANSLOG_MAX_HIDS_BUFF_LEN - 1)))
     {
-       printk(KERN_ERR"pstdata err!\n");
+       pr_err("pstdata err!\n");
        return HDS_ERR;
     }
 
@@ -223,7 +223,7 @@ s32 bsp_transreport(TRANS_IND_STRU *pstData)
     ret = bsp_log_write_socp_chan((u8*)g_trans_sendbuf, socp_packet_len);
     if(ret)
     {
-        printk(KERN_ERR"write transdata to socp fail!\n");
+        pr_err("write transdata to socp fail!\n");
         spin_unlock_irqrestore(&g_hds_lock_ctrl.trans_lock,lock_flag);
         return ret;
     }
@@ -252,21 +252,21 @@ s32 bsp_printreport(char *logdata,u32 level,u32 module_id)
     /*入参检查*/
     if((NULL == logdata)||(level > g_printlog_level))
     {
-       printk(KERN_ERR"logdata or level err!\n");
+       pr_err("logdata or level err!\n");
        return HDS_ERR;
     }
 
     prelen = (u32)snprintf_s((char *)(g_print_sendbuf->data), (unsigned long)PRINTLOG_MAX_FILENAME_LEN, (unsigned long)(PRINTLOG_MAX_FILENAME_LEN-1), "%s:%d[%d]", "module", module_id, 0);
     if(prelen > PRINTLOG_MAX_FILENAME_LEN)
     {
-       printk(KERN_ERR"print prelen err!\n");
+       pr_err("print prelen err!\n");
        return HDS_ERR;
     }
 
     datalen = (u32)snprintf_s((char *)(g_print_sendbuf->data+prelen), (unsigned long)PRINTLOG_MAX_BUFF_LEN, (unsigned long)(PRINTLOG_MAX_BUFF_LEN-1),"%s", logdata);/* [false alarm]:fortify */
     if(datalen > PRINTLOG_MAX_BUFF_LEN)
     {
-       printk(KERN_ERR"print datalen err!\n");
+       pr_err("print datalen err!\n");
        return HDS_ERR;
     }
 
@@ -281,7 +281,7 @@ s32 bsp_printreport(char *logdata,u32 level,u32 module_id)
     socp_packet_len  = diag_packet_len  + DIAG_SOCP_HEAD_SIZE;
 
     bsp_print_level_cfg(&level);
-    //printk(KERN_ERR "level = %d!\n",level);
+    //pr_err( "level = %d!\n",level);
 
     /*fill print head*/
     /* 1:error, 2:warning, 3:normal, 4:info */
@@ -305,7 +305,7 @@ s32 bsp_printreport(char *logdata,u32 level,u32 module_id)
     ret = bsp_log_write_socp_chan((u8*)g_print_sendbuf, socp_packet_len);
     if(ret)
     {
-        printk(KERN_ERR"write printdata to socp fail!\n");
+        pr_err("write printdata to socp fail!\n");
         return ret;
     }
 
@@ -325,7 +325,7 @@ int bsp_trace_to_hids(u32 module_id, u32 level, char* print_buff)
     spin_lock_irqsave(&g_hds_lock_ctrl.trace_lock,lock_flag);
     if (print_flag)
     {
-        printk(KERN_ERR "print data report recursion!\n");
+        pr_err( "print data report recursion!\n");
         spin_unlock_irqrestore(&g_hds_lock_ctrl.trace_lock,lock_flag);
         return HDS_PRINT_RECURSION;
     }
@@ -338,7 +338,7 @@ int bsp_trace_to_hids(u32 module_id, u32 level, char* print_buff)
 
         if (HDS_PRINT_RE_SUCC != ret)
         {
-            printk(KERN_ERR "print data report fail,ret = 0x%x!\n",ret);
+            pr_err( "print data report fail,ret = 0x%x!\n",ret);
         }
         print_flag = false;
         spin_unlock_irqrestore(&g_hds_lock_ctrl.trace_lock,lock_flag);
@@ -346,7 +346,7 @@ int bsp_trace_to_hids(u32 module_id, u32 level, char* print_buff)
     }
     else
     {
-        //printk(KERN_ERR "hids disconnect(0x%x) or print switch off(0x%x)!\n",g_printlog_conn, g_printlog_enable);
+        //pr_err( "hids disconnect(0x%x) or print switch off(0x%x)!\n",g_printlog_conn, g_printlog_enable);
         print_flag = false;
         spin_unlock_irqrestore(&g_hds_lock_ctrl.trace_lock,lock_flag);
         return ret;
@@ -398,12 +398,12 @@ s32 bsp_socp_log_chan_cfg(void)
     int ret = platform_driver_register(&hds_driver);
     if(ret != 0)
     {
-        printk("init failed\n");
+        pr_info("init failed\n");
         return HDS_ERR;
     }
     if(NULL == g_modem_hds_pdev)
     {
-        printk("null pdev");
+        pr_info("null pdev");
         return HDS_ERR;
     }
     p =(u8 *) dma_alloc_coherent(&g_modem_hds_pdev->dev, (unsigned long)LOG_SRC_BUF_LEN, &ulAddress, GFP_KERNEL);
@@ -418,7 +418,7 @@ s32 bsp_socp_log_chan_cfg(void)
 
     if(HDS_NULL == p)
     {
-        printk(KERN_ERR"log src chan malloc fail!\n");
+        pr_err("log src chan malloc fail!\n");
         return HDS_ERR;
     }
 
@@ -438,7 +438,7 @@ s32 bsp_socp_log_chan_cfg(void)
     if(HDS_OK != bsp_socp_coder_set_src_chan(SOCP_CODER_SRC_LOG_IND, &EncSrcAttr))
     {
 
-        printk(KERN_ERR"log src channel set failed!\n");
+        pr_err("log src channel set failed!\n");
         return HDS_ERR;
     }
 
@@ -454,8 +454,8 @@ s32 bsp_socp_log_chan_cfg(void)
 
 
 
-int __init bsp_hds_init(void);
-int __init bsp_hds_init(void)
+int bsp_hds_init(void);
+int bsp_hds_init(void)
 {
     int ret;
 
@@ -465,7 +465,7 @@ int __init bsp_hds_init(void)
     ret=bsp_socp_log_chan_cfg();
     if(ret)
     {
-        printk(KERN_ERR"bsplog src chan fail!\n");
+        pr_err("bsplog src chan fail!\n");
         return HDS_ERR;
     }
 
@@ -476,7 +476,7 @@ int __init bsp_hds_init(void)
     g_print_sendbuf = (print_send_buff*)osl_malloc((unsigned int)sizeof(print_send_buff));
     if(NULL == g_print_sendbuf)
     {
-        printk(KERN_ERR"printbuf malloc fail!\n");
+        pr_err("printbuf malloc fail!\n");
         return HDS_ERR;
     }
     bsp_diag_frame_head_init(&g_print_sendbuf->diag_head);
@@ -490,7 +490,7 @@ int __init bsp_hds_init(void)
     g_trans_sendbuf = (trans_send_buff*)osl_malloc((unsigned int)sizeof(trans_send_buff));
     if(NULL == g_trans_sendbuf)
     {
-        printk(KERN_ERR"transbuf malloc fail!\n");
+        pr_err("transbuf malloc fail!\n");
         return HDS_ERR;
     }
     bsp_diag_frame_head_init(&g_trans_sendbuf->diag_head);
@@ -498,11 +498,10 @@ int __init bsp_hds_init(void)
 
     g_trans_init_state=TRANSLOG_CHN_INIT;
 
-    printk(KERN_ERR"hds_init ok!\n");
+    pr_err("hds_init ok!\n");
     return HDS_OK;
 }
 
 /*lint --e{528}*/
-module_init(bsp_hds_init);
 
 EXPORT_SYMBOL(bsp_transreport);

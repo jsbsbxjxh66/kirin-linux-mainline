@@ -24,7 +24,7 @@
 #define CHR_ID_PRIORITY_MSG      (0x3003)
 #define CHR_ID_PERIOD_MSG        (0x4004)
 
-#define chr_print(fmt, ...)    (printk(KERN_ERR "[CHR]<%s:%d> "fmt, __FUNCTION__, __LINE__ ,##__VA_ARGS__))
+#define chr_print(fmt, ...)    (pr_err("%s:%d: " fmt, __FUNCTION__, __LINE__, ##__VA_ARGS__))
 
 /*保存黑名单的结构体*/
 typedef struct

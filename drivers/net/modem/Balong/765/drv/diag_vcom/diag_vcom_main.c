@@ -77,8 +77,8 @@ MODULE_PARM_DESC(diag_vcom_log_level, "diag vcom log level");
  Output       : None
  Return Value :
 *****************************************************************************/
-int __init diag_vcom_init(void);
-int __init diag_vcom_init(void)
+int diag_vcom_init(void);
+int diag_vcom_init(void)
 {
 	int ret;
 
@@ -95,8 +95,8 @@ int __init diag_vcom_init(void)
  Output       : None
  Return Value :
 *****************************************************************************/
-void __exit diag_vcom_exit(void);
-void __exit diag_vcom_exit(void)
+void diag_vcom_exit(void);
+void diag_vcom_exit(void)
 {
 	diag_vcom_channel_exit();
 
@@ -104,6 +104,4 @@ void __exit diag_vcom_exit(void)
 }
 
 
-module_init(diag_vcom_init);
-module_exit(diag_vcom_exit);
 

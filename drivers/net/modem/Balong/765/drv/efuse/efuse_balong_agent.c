@@ -179,7 +179,8 @@ int bsp_efuse_data_receive(u32 channel_id , u32 len, void* context)
     return EFUSE_OK;
 }
 
-static int __init bsp_efuse_agent_init(void)
+int bsp_efuse_agent_init(void);
+int bsp_efuse_agent_init(void)
 {
     int ret;
     u32 chan_id = ICC_CHN_IFC << 16 | IFC_RECV_FUNC_EFUSE;
@@ -199,5 +200,4 @@ static int __init bsp_efuse_agent_init(void)
     return EFUSE_OK;
 }
 
-module_init(bsp_efuse_agent_init);
 

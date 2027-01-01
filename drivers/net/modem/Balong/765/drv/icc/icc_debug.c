@@ -146,7 +146,7 @@ int icc_channel_packet_dump(struct icc_channel_packet *packet)
 	{
 		g_icc_ctrl.wake_up_flag = 0;
 		icc_pm_om_log(packet, read_cb, read_context);
-		printk(KERN_ERR"[C SR]icc recv msg dump\n");
+		pr_err("[C SR]icc recv msg dump\n");
 	}
 
 	if (1 == g_icc_ctrl.sleep_flag)

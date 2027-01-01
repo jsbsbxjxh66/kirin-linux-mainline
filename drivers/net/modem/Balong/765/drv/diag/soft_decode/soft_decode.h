@@ -72,7 +72,7 @@ extern "C"{
 #define SCM_DATA_RCV_PKT_SIZE       (8*1024)        /* SCM数据接收PKT大小 */
 
 #define soft_decode_printf(fmt, ...) \
-    bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_DIAG_SYSTEM, "[soft decode]:<%s %d> "fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
+    bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_DIAG_SYSTEM, "%s:%d: " fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
 
 
 /**************************************************************************

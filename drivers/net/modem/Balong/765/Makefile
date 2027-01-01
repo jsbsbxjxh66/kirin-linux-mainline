@@ -77,8 +77,10 @@ ifeq ($(LLT_BUILD_GCOV), y)
 subdir-ccflags-y += -DDRV_BUILD_GCOV
 endif
 
-obj-$(CONFIG_HISI_BALONG_MODEM) += bastet_stub.o
-obj-$(CONFIG_HISI_BALONG_MODEM) +=drv/
+# The modem is always linked from the flattened composite in balong_mods.mk
+# (see the tail of this file).  The vendor tree must not be descended into
+# recursively: drv/, oam/, ps/, taf/ and ims/ would then be linked a second
+# time next to the composite and every symbol would clash.
 
 ifneq ($(chip_type),es)
 KBUILD_CFLAGS += -DCHIP_TYPE_CS=FEATURE_ON
@@ -97,15 +99,6 @@ ifeq ($(simlock_cust),true)
 KBUILD_CFLAGS += -DFEATURE_SIMLOCK_CUST=FEATURE_ON
 endif
 
-ifneq ($(OBB_SEPARATE),true)
-obj-$(CONFIG_HISI_BALONG_MODEM) +=oam/ ps/ taf/ 
-
-#ifeq ($(CFG_FEATURE_IMS),FEATURE_ON)
-obj-$(CONFIG_HISI_BALONG_MODEM) +=ims/
-#endif
-
-endif
-
 #add modem user
 ifeq ($(TARGET_BUILD_VARIANT),user)
 KBUILD_CFLAGS += -DCHOOSE_MODEM_USER
@@ -115,4 +108,16 @@ ifeq ($(cdma),false)
 KBUILD_CFLAGS += -DFEATURE_UE_MODE_CDMA=FEATURE_OFF
 KBUILD_CFLAGS += -DFEATURE_CSDR=FEATURE_OFF
 KBUILD_CFLAGS += -DFEATURE_BALONG_CL=FEATURE_OFF
+endif
+
+# Built-in (=y) or loadable (=m) build: one composite object made from the
+# flattened list in balong_mods.mk, which also carries the per-object ccflags
+# captured from the vendor reference build.
+ifneq ($(filter y m,$(CONFIG_HISI_BALONG_MODEM)),)
+obj-$(CONFIG_HISI_BALONG_MODEM) += balong_765_modem.o
+-include $(src)/balong_mods.mk
+balong_765_modem-y += balong_init.o
+# Mainline-style logging: every pr_*() in this module carries the module
+# name, e.g. "balong_765_modem: <message>".
+ccflags-y += -D'pr_fmt(fmt)=KBUILD_MODNAME ": " fmt'
 endif

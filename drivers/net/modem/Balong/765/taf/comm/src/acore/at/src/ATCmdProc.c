@@ -2321,12 +2321,12 @@ VOS_UINT32 AT_HandleFacAuthPubKeyExCmd(
     g_stATParseCmd.ucCmdOptType = AT_CMD_OPT_SET_PARA_CMD;
     gucAtCmdFmtType = AT_EXTEND_CMD_TYPE;
 
-    printk(KERN_ERR "\n AT_HandleFacAuthPubKeyExCmd enter \n");
+    pr_err( "\n AT_HandleFacAuthPubKeyExCmd enter \n");
 
     ulResult = AT_SetFacAuthPubkeyExPara(ucIndex, ulFirstParaVal, ulSecParaVal, usThirdParaLen, (pucData + usSecCommaPos));
     if (AT_WAIT_ASYNC_RETURN != ulResult)
     {
-        printk(KERN_ERR "\n AT_HandleFacAuthPubKeyExCmd return OK \n");
+        pr_err( "\n AT_HandleFacAuthPubKeyExCmd return OK \n");
 
         At_FormatResultData(ucIndex, ulResult);
     }
@@ -2417,12 +2417,12 @@ VOS_UINT32 AT_HandleSimLockDataWriteCmd(
     g_stATParseCmd.ucCmdOptType = AT_CMD_OPT_SET_PARA_CMD;
     gucAtCmdFmtType = AT_EXTEND_CMD_TYPE;
 
-    printk(KERN_ERR "\n AT_HandleSimLockDataWriteCmd enter\n");
+    pr_err( "\n AT_HandleSimLockDataWriteCmd enter\n");
 
     ulResult = AT_SetSimlockDataWritePara(ucIndex, pstSimlockDataWrite);
     if (AT_WAIT_ASYNC_RETURN != ulResult)
     {
-        printk(KERN_ERR "\n AT_HandleSimLockDataWriteCmd return OK\n");
+        pr_err( "\n AT_HandleSimLockDataWriteCmd return OK\n");
 
         At_FormatResultData(ucIndex, ulResult);
     }

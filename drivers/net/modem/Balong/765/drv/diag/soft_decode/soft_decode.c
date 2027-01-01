@@ -292,6 +292,7 @@ int SCM_SoftDecodeCfgRcvSelfTask(void* para)
 
 
 
+int SCM_SoftDecodeCfgRcvTaskInit(void);
 int SCM_SoftDecodeCfgRcvTaskInit(void)
 {
     u32                              ulRslt;
@@ -344,7 +345,6 @@ int SCM_SoftDecodeCfgRcvTaskInit(void)
     return BSP_OK;
 }
 
-module_init(SCM_SoftDecodeCfgRcvTaskInit);
 
 void  scm_soft_decode_init(void)
 {

@@ -201,11 +201,12 @@ static struct platform_driver his_boot_drv = {
 	},/*lint !e785*/
 };/*lint !e785*/
 
-static int __init his_boot_init(void)
+int his_boot_init(void);
+int his_boot_init(void)
 {
     int ret;
 
-    pr_dbg(KERN_DEBUG "his_boot_init.\n");
+    pr_dbg("his_boot_init.\n");
 
     ret = platform_device_register(&his_boot_dev);
     if(ret)
@@ -224,5 +225,4 @@ static int __init his_boot_init(void)
     return ret;
 }
 
-late_initcall(his_boot_init);
 

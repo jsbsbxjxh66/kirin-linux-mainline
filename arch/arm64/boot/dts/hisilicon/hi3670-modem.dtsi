@@ -38,6 +38,19 @@
 			compatible = "hisi_mdmlog";
 			no-map;
 		};
+
+		/*
+		 * Retail keeps the mperf region disabled ("disable" in the
+		 * factory DTB); the mperf driver only consumes it when the
+		 * node is ok, so the region is described but not reserved.
+		 */
+		mperf_memory: mperf {
+			size = <0x0 0x900000>;
+			alignment = <0x0 0x800000>;
+			alloc-ranges = <0x0 0x0 0x1 0x0>;
+			compatible = "hisi_mperf";
+			status = "disabled";
+		};
 	};
 
 	/*
@@ -104,6 +117,7 @@
 	/* mperf event source; the driver only consumes nr_cpus. */
 	mperf_balong: mperf_balong {
 		compatible = "hisilicon,mperf_balong";
+		memory-region = <&mperf_memory>;
 		nr_cpus = <2>;
 		status = "okay";
 	};
@@ -705,13 +719,14 @@
 		ranges;
 
 		/*
-		 * Retail enables exactly these two timer children:
-		 * timer11 is ACORE_SOFTTIMER_ID (0), the wake softtimer;
-		 * timer7 is TIMER_ACPU_OSA_ID (7), whose interrupt the OSA
-		 * RTC path connects.  Note that retail's timer0_app@fff14000
-		 * (IRQ 48) is disabled - binding request_id 0 to it, as an
-		 * earlier revision of this file did, points the softtimer at
-		 * the wrong SP804 instance.
+		 * Retail enables four timer children: timer11 (request_id 0,
+		 * wake softtimer), timer7 (request_id 7, ACPU OSA), timer21
+		 * (request_id 8, om_timer) and timer22 (request_id 3,
+		 * softtimer_nowake).  The remaining vendor children are
+		 * disabled and kept out.  Note that retail's
+		 * timer0_app@fff14000 (IRQ 48) is disabled - binding
+		 * request_id 0 to it, as an earlier revision of this file
+		 * did, points the softtimer at the wrong SP804 instance.
 		 *
 		 * connect_timer_isr() treats a missing need_adp_connect_isr
 		 * property as fatal, so every child must carry it.
@@ -739,6 +754,32 @@
 			wakesrc = <1>;
 			request_id = <7>;
 			need_adp_connect_isr = <1>;
+			status = "okay";
+		};
+
+		timer21_app_pd@e8a02020 {
+			reg = <0x0 0xe8a02020 0x0 0x1000>;
+			interrupts = <0 71 4>;
+			clock-frequency = <0x7ffc>;
+			sr_flag = <1>;
+			timer_name = "acpu om_timer";
+			periphid = <0xa000>;
+			wakesrc = <0>;
+			request_id = <8>;
+			need_adp_connect_isr = <1>;
+			status = "okay";
+		};
+
+		timer22_app_pd@e8a03000 {
+			reg = <0x0 0xe8a03000 0x0 0x1000>;
+			interrupts = <0 72 4>;
+			clock-frequency = <0x7ffc>;
+			sr_flag = <1>;
+			timer_name = "acpu softtimer_nowake";
+			periphid = <0xa000>;
+			wakesrc = <0>;
+			request_id = <3>;
+			need_adp_connect_isr = <0>;
 			status = "okay";
 		};
 	};
@@ -812,6 +853,18 @@
 			fiq_status_offset = <0x12c>;
 			fiq_status_bit = <0x0d>;
 		};
+	};
+
+	/*
+	 * ADS (advanced data scheduler) platform device.  The driver only needs
+	 * a struct device for dma_map_single/dma_set_mask_and_coherent; the
+	 * modem ADS downlink/uplink paths abort with a NULL-DMA-device Oops if
+	 * this node is missing (dma_map_phys dereferences dev->dma_ops).
+	 */
+	hisi_ads: hisi,ads {
+		compatible = "hisilicon,hisi-ads";
+		dma_mask_bit = <0x40>;
+		status = "okay";
 	};
 
 	/*

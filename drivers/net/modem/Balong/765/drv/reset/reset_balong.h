@@ -76,7 +76,7 @@ extern "C"
 #define RESET_WAIT_CCORE_WAKEUP_REPLY_TIMEOUT (100)   /*ms, time of wating for modem wakeup*/
 #define RESET_WAIT_CCPU_STARTUP_TIMEOUT  (20000)
 #define DRV_RESET_MODULE_NAME_LEN        (9)
-#define reset_print_err(fmt, ...)        (printk(KERN_ERR "[%s] "fmt, __FUNCTION__, ##__VA_ARGS__))
+#define reset_print_err(fmt, ...)        (pr_err("%s: " fmt, __FUNCTION__, ##__VA_ARGS__))
 #define RESET_RETRY_TIMES (3)
 #define CP_RESET_DUMP_SIZE          (1024)
 #define CP_RESET_DUMP_INVOKE_END    (750)

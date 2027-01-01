@@ -16665,7 +16665,13 @@ VOS_VOID AT_PrcoPsEvtErrCode(
 
 VOS_VOID AT_LogPrintMsgProc(TAF_MNTN_LOG_PRINT_STRU *pstMsg)
 {
-    printk(KERN_ERR "[MDOEM:%d]%s", pstMsg->enModemId, pstMsg->acLog);
+    /*
+     * Modem CCPU log forwarding.  The firmware logs continuously (NAS state
+     * machine at every tick); printing at KERN_ERR over the serial consoles
+     * floods ttyGS0/ttyAMA6 and can stall the kernel in printk.  Keep it on
+     * dynamic debug (pr_debug), enable with "dyndbg=file AtEventReport.c +p".
+     */
+    pr_debug("[MDOEM:%d]%s", pstMsg->enModemId, pstMsg->acLog);
     return;
 }
 

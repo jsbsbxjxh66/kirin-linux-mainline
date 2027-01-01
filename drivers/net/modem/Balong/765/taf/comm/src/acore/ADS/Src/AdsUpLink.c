@@ -679,7 +679,7 @@ VOS_VOID ADS_UL_ProcLinkData(VOS_VOID)
         /* 正在复位过程中直接退出 */
         if (VOS_TRUE == ADS_GetUlResetFlag())
         {
-            printk(KERN_ERR "\n ADS_UL_ProcLinkData in ccore reset \n");
+            pr_err( "\n ADS_UL_ProcLinkData in ccore reset \n");
             return;
         }
 

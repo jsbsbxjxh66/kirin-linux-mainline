@@ -62,10 +62,11 @@
 /*lint -e528*/
 
 #define  s_mem_pr_err(fmt, ...) \
-	(printk(KERN_ERR "[s_mem]: <%s> "fmt, __FUNCTION__, ##__VA_ARGS__))
+	(pr_err( "[s_mem]: <%s> "fmt, __FUNCTION__, ##__VA_ARGS__))
 struct mem_ctrl g_mem_ctrl;
 
-static int __init bsp_shared_mem_init(void)
+int bsp_shared_mem_init(void);
+int bsp_shared_mem_init(void)
 {
 	(void)memset_s((void *)&g_mem_ctrl, sizeof(struct mem_ctrl), 0x0, sizeof(struct mem_ctrl));
 	g_mem_ctrl.sddr_phy_addr  = (void*)HI_SHARED_DDR_BASE_ADDR;
@@ -76,6 +77,5 @@ static int __init bsp_shared_mem_init(void)
 	return 0;
 }
 
-core_initcall(bsp_shared_mem_init); /*lint !e528*/
 EXPORT_SYMBOL_GPL(g_mem_ctrl);
 

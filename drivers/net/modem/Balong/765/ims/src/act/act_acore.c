@@ -113,17 +113,17 @@ unsigned int act_rcs_srv_msg_proc(unsigned int channel_id, int len)
     unsigned long flags = 0;
     int ret;
 
-    printk(KERN_INFO "Enter act_rcs_srv_msg_proc len %u.\n", len);
+    pr_info( "Enter act_rcs_srv_msg_proc len %u.\n", len);
 
     if (len > RCSSRVBUFSIZE || len == 0) {
-        printk(KERN_ERR "length %d received exceed 3796.\n", len);
+        pr_err( "length %d received exceed 3796.\n", len);
         return 0xFFFFFFFF;
     }
 
     data = (struct act_cdev_data *)kmalloc(sizeof(struct act_cdev_data) + len,
             GFP_KERNEL);
     if (data == NULL) {
-        printk(KERN_ERR "act_rcs_srv_msg_proc: kmalloc data failed.\n");
+        pr_err( "act_rcs_srv_msg_proc: kmalloc data failed.\n");
         return -ENOMEM;
     }
 
@@ -133,7 +133,7 @@ unsigned int act_rcs_srv_msg_proc(unsigned int channel_id, int len)
     if (ret == len) {
         data->len = len;
     } else {
-        printk(KERN_ERR "rcs_msg_proc: mdrv_icc_read error ret: 0x%x.\n", ret);
+        pr_err( "rcs_msg_proc: mdrv_icc_read error ret: 0x%x.\n", ret);
         kfree(data);
         return 0xFFFFFFFF;
     }
@@ -151,7 +151,7 @@ unsigned int act_rcs_srv_msg_proc(unsigned int channel_id, int len)
     act_cdevp->instance[1].has_data = true;
     wake_up(&(act_cdevp->instance[1].inq));  /* wake up the read process */
 
-    printk(KERN_INFO "End act_rcs_srv_msg_proc result %d.\n", ret);
+    pr_info( "End act_rcs_srv_msg_proc result %d.\n", ret);
 
     return ret;
 }
@@ -165,17 +165,17 @@ unsigned int act_msg_proc(unsigned int channel_id, int len)
     unsigned long flags = 0;
     int ret;
 
-    printk(KERN_INFO "Enter act_msg_proc len %d.\n", len);
+    pr_info( "Enter act_msg_proc len %d.\n", len);
 
     if (len > BUFFERSIZE) {
-        printk(KERN_ERR "the length %d received exceed 256.\n", len);
+        pr_err( "the length %d received exceed 256.\n", len);
         return 0xFFFFFFFF;
     }
 
     data = (struct act_cdev_data *)kmalloc(sizeof(struct act_cdev_data) + len,
             GFP_KERNEL);
     if (data == NULL) {
-        printk(KERN_ERR "act_msg_proc: kmalloc data failed.\n");
+        pr_err( "act_msg_proc: kmalloc data failed.\n");
         return -ENOMEM;
     }
 
@@ -185,7 +185,7 @@ unsigned int act_msg_proc(unsigned int channel_id, int len)
     if (ret == len) {
         data->len = len;
     } else {
-        printk(KERN_ERR "act_msg_proc: mdrv_icc_read error ret: 0x%x.\n", ret);
+        pr_err( "act_msg_proc: mdrv_icc_read error ret: 0x%x.\n", ret);
         kfree(data);
         return 0xFFFFFFFF;
     }
@@ -204,7 +204,7 @@ unsigned int act_msg_proc(unsigned int channel_id, int len)
     act_cdevp->instance[0].has_data = true;
     wake_up(&(act_cdevp->instance[0].inq));  /* wake up the read process */
 
-    printk(KERN_INFO "End act_msg_proc result %d.\n", ret);
+    pr_info( "End act_msg_proc result %d.\n", ret);
 
     return ret;
 }
@@ -223,7 +223,7 @@ static int act_open(struct inode *node, struct file *filp)
 
     if (MINOR(node->i_rdev) == ACT_DEV_RCS_INSTANCE)
         instance->channel_id = MDRV_ICC_RCS_SERV;
-    printk(KERN_ERR "info act_open: minor %d \n", MINOR(node->i_rdev));
+    pr_err( "info act_open: minor %d \n", MINOR(node->i_rdev));
 
     return 0;
 }
@@ -248,20 +248,20 @@ static ssize_t act_read(struct file *filp, char __user *buf,
     if (filp == NULL || buf == NULL)
         return -EFAULT;
 
-    printk(KERN_INFO "Enter act_read to bufSize %u.\n", (unsigned int)size);
+    pr_info( "Enter act_read to bufSize %u.\n", (unsigned int)size);
 
     instance = (struct act_instance *)filp->private_data;
 
     while (!instance->has_data) {
         if (filp->f_flags & O_NONBLOCK) {
-            printk(KERN_ERR "act_read: NONBLOCK\n");
+            pr_err( "act_read: NONBLOCK\n");
             return (size_t)(- EAGAIN);
         }
 
         wait_event_interruptible(instance->inq, instance->has_data);
     }
 
-    printk(KERN_INFO "act_read start read Data %d.\n", instance->len);
+    pr_info( "act_read start read Data %d.\n", instance->len);
 
     spin_lock_irqsave(&(instance->list_lock), flags);
 
@@ -269,7 +269,7 @@ static ssize_t act_read(struct file *filp, char __user *buf,
         data = list_first_entry(&(instance->msg_list), struct act_cdev_data,
                     msg_list);
         if (NULL == data) {
-            printk(KERN_INFO "act_read data is NULL.\n");
+            pr_info( "act_read data is NULL.\n");
             return -EFAULT;
         }
 
@@ -277,24 +277,24 @@ static ssize_t act_read(struct file *filp, char __user *buf,
         if (0 < data->len && size >= data->len) {
             if (copy_to_user(buf, (void *)(data->data), data->len)) {
                 ret = -EFAULT;
-                printk(KERN_ERR "act_read error\n");
+                pr_err( "act_read error\n");
             } else {
                 ret = (int)(data->len);
-                printk(KERN_INFO "act_read has read %d bytes.\n", ret);
+                pr_info( "act_read has read %d bytes.\n", ret);
             }
         }
 
         list_del((struct list_head *)data);
         kfree(data);
     } else {
-        printk(KERN_ERR "act_read msg_list is empty! \n");
+        pr_err( "act_read msg_list is empty! \n");
     }
 
     if (list_empty(&(instance->msg_list))) {
         instance->has_data = false;  /* has no data to read */
     } else {
         instance->has_data = true;  /* has data to read */
-        printk(KERN_ERR "act_read msg_list is not empty! \n");
+        pr_err( "act_read msg_list is not empty! \n");
     }
 
     spin_unlock_irqrestore(&(instance->list_lock), flags);
@@ -315,7 +315,7 @@ static ssize_t act_write(struct file *filp, const char __user *buf,
 
     instance = (struct act_instance *)(filp->private_data);
     if ((instance == NULL) || (instance->data == NULL)) {
-        printk(KERN_ERR "act_write: instance OR buf is null\n");
+        pr_err( "act_write: instance OR buf is null\n");
         return -EFAULT;
     }
 
@@ -328,7 +328,7 @@ static ssize_t act_write(struct file *filp, const char __user *buf,
     }
 
     if (size > data_size) {
-        printk(KERN_ERR "act_write input size long than buffer, channel:%u, size:%u.", 
+        pr_err( "act_write input size long than buffer, channel:%u, size:%u.", 
                 instance->channel_id, (unsigned int)size);
         return -E2BIG;
     }
@@ -336,13 +336,13 @@ static ssize_t act_write(struct file *filp, const char __user *buf,
     (void)memset_s(instance->data, data_size, 0, data_size);
 
     if (copy_from_user(instance->data, buf, size)) {
-        printk(KERN_ERR "act_write failed.");
+        pr_err( "act_write failed.");
         return -EFAULT;
     }
 
     len = mdrv_icc_write(instance->channel_id, instance->data, (int)size);
 
-    printk(KERN_INFO "act_write: send data %u bytes, iccreturn %u, "
+    pr_info( "act_write: send data %u bytes, iccreturn %u, "
             "channelId %u\n", (unsigned int)size, (unsigned int)len,
             instance->channel_id);
     return len;
@@ -353,7 +353,7 @@ static unsigned int act_poll(struct file *filp, poll_table *wait)
     struct act_instance *act_instance;
     unsigned int mask = 0;
 
-    printk(KERN_INFO "Enter act_poll.\n");
+    pr_info( "Enter act_poll.\n");
 
     act_instance = filp->private_data;
 
@@ -362,7 +362,7 @@ static unsigned int act_poll(struct file *filp, poll_table *wait)
 
     if (act_instance->has_data) {
         mask |= POLLIN | POLLRDNORM;
-        printk(KERN_INFO "notify read  process");
+        pr_info( "notify read  process");
     }
 
     return mask;
@@ -382,7 +382,7 @@ static void act_cdev_setup(struct act_cdev *dev, unsigned int index)
     int err;
     dev_t devno = MKDEV(act_major, index);
 
-    printk(KERN_INFO "Enter act_cdev_setup.");
+    pr_info( "Enter act_cdev_setup.");
 
     cdev_init(&dev->cdev, &act_cdev_fops);
     dev->cdev.owner = THIS_MODULE;
@@ -390,7 +390,7 @@ static void act_cdev_setup(struct act_cdev *dev, unsigned int index)
 
     err = cdev_add(&dev->cdev, devno, ACT_DEV_NUM);
     if (err != 0) {
-        printk(KERN_NOTICE "Error %d adding ACT Device Failed", err);
+        pr_notice( "Error %d adding ACT Device Failed", err);
         return;
     }
 }
@@ -438,7 +438,7 @@ int act_cdev_init_instance(int instance_id)
     chanattr.read_cb = read_fun;
     ret = mdrv_icc_open(chanid, &chanattr);
     if (ret != 0) {
-        printk(KERN_ERR "act_cdev_init_vt: failed  code 0x%x\n", ret);
+        pr_err( "act_cdev_init_vt: failed  code 0x%x\n", ret);
         return ret;
     }
     return 0;
@@ -464,14 +464,14 @@ void act_free_res(void)
     act_cdevp = NULL;
 }
 
-int __init act_cdev_init(void);
-int __init act_cdev_init(void)
+int act_cdev_init(void);
+int act_cdev_init(void)
 {
     int ret;
     dev_t devno = MKDEV(DEVICE_MAJOR, 0);
     unsigned int size;
 
-    printk(KERN_INFO "Enter act_cdev_init.");
+    pr_info( "Enter act_cdev_init.");
 
     if (act_major) {
         ret = register_chrdev_region(devno, 2, "act");
@@ -481,14 +481,14 @@ int __init act_cdev_init(void)
     }
 
     if (ret < 0) {
-        printk(KERN_ERR "Error %d Init ACT device failed.", ret);
+        pr_err( "Error %d Init ACT device failed.", ret);
         return ret;
     }
 
     size = sizeof(struct act_cdev);
     act_cdevp = (struct act_cdev *)kmalloc(size, GFP_KERNEL);
     if (act_cdevp == NULL) {
-        printk(KERN_ERR "act_cdev_init: kmalloc failed.\n");
+        pr_err( "act_cdev_init: kmalloc failed.\n");
         unregister_chrdev_region(devno, 2);
         return -ENOMEM;
     }
@@ -498,7 +498,7 @@ int __init act_cdev_init(void)
 
     act_class = class_create("act");
     if (IS_ERR(act_class)) {
-        printk(KERN_ERR "Act_Init: failed to create class.\n");
+        pr_err( "Act_Init: failed to create class.\n");
         ret = -EFAULT;
     } else {
         /* MINOR 0 is volte device, MINOR 1 is rcs device */
@@ -520,12 +520,12 @@ int __init act_cdev_init(void)
     return 0;
 }
 
-void __exit act_cdev_exit(void);
-void __exit act_cdev_exit(void)
+void act_cdev_exit(void);
+void act_cdev_exit(void)
 {
     dev_t devno = MKDEV(act_major, 0);
 
-    printk(KERN_INFO "Enter act_cdev_exit.");
+    pr_info( "Enter act_cdev_exit.");
 
     if (act_cdevp != NULL)
         cdev_del(&(act_cdevp->cdev));
@@ -540,9 +540,3 @@ void __exit act_cdev_exit(void)
  
     unregister_chrdev_region(devno, 1);
 }
-
-MODULE_AUTHOR("HUAWEI");
-MODULE_LICENSE("Dual BSD/GPL");
-
-module_init(act_cdev_init);
-module_exit(act_cdev_exit);

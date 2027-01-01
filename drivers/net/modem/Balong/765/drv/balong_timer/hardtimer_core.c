@@ -482,7 +482,8 @@ static struct platform_device balong_timer_device =
     .id       = -1,
     .num_resources = 0,
 };
-static int __init hi_timer_init(void)
+int hi_timer_init(void);
+int hi_timer_init(void)
 {
 	s32 ret = 0;
 	ret = platform_device_register(&balong_timer_device);
@@ -500,7 +501,6 @@ static int __init hi_timer_init(void)
 	}
 	return ret;
 }
-arch_initcall(hi_timer_init);
 
 
 void bsp_timer_show(void);

@@ -59,7 +59,7 @@ extern "C"
 
 #define bsp_assert(expr)                                            \
 	if (!(expr)) {                                          \
-		printk("Assertion failed! %s,%s,%s,line=%d\n",  \
+		pr_err("Assertion failed! %s,%s,%s,line=%d\n",  \
 		#expr, __FILE__, __func__, __LINE__);    \
 	}
 

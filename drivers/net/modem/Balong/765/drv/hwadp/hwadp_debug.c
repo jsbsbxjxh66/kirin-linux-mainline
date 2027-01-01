@@ -60,7 +60,7 @@
 
 /*lint -save -e778 -e835*/
 
-#define hwadp_printf(fmt, ...) printk(fmt , ##__VA_ARGS__)
+#define hwadp_printf(fmt, ...) pr_info(fmt , ##__VA_ARGS__)
 
 extern BSP_DDR_SECT_INFO_S g_ddr_info[BSP_DDR_SECT_TYPE_BUTTOM];
 
@@ -165,12 +165,10 @@ int show_global_ddr_status(void)
 {
     int i,num;
     /* name phy_addr size */
-    char* str_format ="%-30s %10lx %10x \n";
-
     hwadp_printf("%-30s %10s %10s (hex)\n", "name", "phy_addr", "size");
     num = sizeof(global_ddr_infos)/sizeof(global_ddr_infos[0]);
     for(i = 0; i < num; ++i){
-        hwadp_printf(str_format,global_ddr_infos[i].name, global_ddr_infos[i].value, global_ddr_infos[i].size);
+        hwadp_printf("%-30s %10lx %10x \n", global_ddr_infos[i].name, global_ddr_infos[i].value, global_ddr_infos[i].size);
     }
     return 0;
 }
@@ -246,22 +244,18 @@ int show_sram_status(void)
 {
     int i,num;
     /* "name", "offset", "size" */
-    char* str_format ="%-30s %10x %10x\n";
-    /* "name", "offset" */
-    char* str_format2 ="%-30s %10x \n";
-
     hwadp_printf("sram phy_addr %10pK, virt_addr %10pK, size 0x%x (hex)\n", SRAM_V2P((unsigned long)SRAM_BASE_ADDR),SRAM_BASE_ADDR,HI_SRAM_SIZE);
     hwadp_printf("%-30s %10s %10s \n", "name", "offset", "size");
     num = sizeof(sram_infos)/sizeof(sram_infos[0]);
     for(i = 0; i < num; ++i){
-        hwadp_printf(str_format,sram_infos[i].name, sram_infos[i].value, sram_infos[i].size);
+        hwadp_printf("%-30s %10lx %10x\n", sram_infos[i].name, sram_infos[i].value, sram_infos[i].size);
     }
 
     hwadp_printf("\n detailed info of SMALL_SECTIONS:offset:0x%x size:0x%x \n",SRAM_OFFSET_SMALL_SECTIONS , SRAM_SIZE_SMALL_SECTIONS );
     hwadp_printf("%-30s %10s\n", "name", "offset");
     num = sizeof(sram_small_section_infos)/sizeof(sram_small_section_infos[0]);
     for(i = 0; i < num; ++i){
-        hwadp_printf(str_format2,sram_small_section_infos[i].name, sram_small_section_infos[i].value);
+        hwadp_printf("%-30s %10lx \n", sram_small_section_infos[i].name, sram_small_section_infos[i].value);
     }
     return 0;
 }
@@ -330,21 +324,18 @@ int show_shared_ddr_status(void);
 int show_shared_ddr_status(void)
 {
     int i,num;
-    /* "name", "offset", "size" */
-    char* str_format ="%-30s %10x %10x\n";
-
     hwadp_printf("shared_ddr phy_addr %10pK virt_addr %10pK size:0x%x (hex)\n", SHD_DDR_V2P((unsigned long)SHM_BASE_ADDR), SHM_BASE_ADDR,DDR_SHARED_MEM_SIZE);
     hwadp_printf("%-30s %10s %10s\t\n", "name", "offset", "size");
     num = sizeof(shared_ddr_infos)/sizeof(shared_ddr_infos[0]);
     for(i = 0; i < num; ++i){
-        hwadp_printf(str_format,shared_ddr_infos[i].name, shared_ddr_infos[i].value, shared_ddr_infos[i].size);
+        hwadp_printf("%-30s %10lx %10x\n", shared_ddr_infos[i].name, shared_ddr_infos[i].value, shared_ddr_infos[i].size);
     }
 
     hwadp_printf("\n detailed info of SLICE_MEM offset:0x%x size:0x%x \n", SHM_OFFSET_SLICE_MEM , SHM_SIZE_SLICE_MEM );
     hwadp_printf("%-30s %10s %10s\t\n", "name", "offset", "size");
     num = sizeof(shared_ddr_slice_infos)/sizeof(shared_ddr_slice_infos[0]);
     for(i = 0; i < num; ++i){
-        hwadp_printf(str_format,shared_ddr_slice_infos[i].name, shared_ddr_slice_infos[i].value, shared_ddr_slice_infos[i].size);
+        hwadp_printf("%-30s %10lx %10x\n", shared_ddr_slice_infos[i].name, shared_ddr_slice_infos[i].value, shared_ddr_slice_infos[i].size);
     }
     return 0;
 }

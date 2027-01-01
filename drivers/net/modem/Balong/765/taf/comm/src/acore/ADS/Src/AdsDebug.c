@@ -499,7 +499,7 @@ VOS_VOID ADS_LogPrintf(ADS_LOG_LEVEL_ENUM_UINT32 enLevel, VOS_CHAR *pcFmt, ...)
 
     acBuff[ulPrintLength] = '\0';
 
-    printk(KERN_ERR "%s", acBuff);
+    pr_err( "%s", acBuff);
 
     return ;
 }

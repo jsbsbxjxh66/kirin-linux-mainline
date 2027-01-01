@@ -89,9 +89,9 @@ static int  bbpds_probe(struct platform_device *pdev)
     ret=of_reserved_mem_device_init(pdevice);
     if(ret<0)
     {
-         printk("modem_mem_device_init fail!/n" );
+         pr_info("modem_mem_device_init fail!/n" );
     }
-     printk("modem_mem_device_init success!/n" );
+     pr_info("modem_mem_device_init success!/n" );
     return 0;
 
 }
@@ -358,10 +358,10 @@ int set_mdmlog_nvme(void)
         ret = nvme_mdmlog_write(0, mdmlog_buf, NVME_MDMLOG_SIZE);
         if(ret)
         {
-           printk(KERN_ERR"set_mdmlog_nvme[%d]: set_mdmlog_to_nvme failed.\n", __LINE__);
+           pr_err("set_mdmlog_nvme[%d]: set_mdmlog_to_nvme failed.\n", __LINE__);
            return VOS_ERROR;
         }
-        printk(KERN_ERR"set_mdmlog_nvme[%d]: set_mdmlog_to_nvme success,mdmlog_buf=%s.\n", __LINE__, mdmlog_buf);
+        pr_err("set_mdmlog_nvme[%d]: set_mdmlog_to_nvme success,mdmlog_buf=%s.\n", __LINE__, mdmlog_buf);
     }
     if('1' != mdmlog_buf[2])
     {
@@ -369,13 +369,13 @@ int set_mdmlog_nvme(void)
         ret = nvme_mdmlog_write(0, mdmlog_buf, NVME_MDMLOG_SIZE);
         if(ret)
         {
-            printk(KERN_ERR"set_mdmlog_nvme[%d]: set_mdmlog_to_nvme failed.\n", __LINE__);
+            pr_err("set_mdmlog_nvme[%d]: set_mdmlog_to_nvme failed.\n", __LINE__);
             return VOS_ERROR;
         }
-        printk(KERN_ERR"set_mdmlog_nvme[%d]: set_mdmlog_to_nvme success,mdmlog_buf=%s.\n", __LINE__, mdmlog_buf);
+        pr_err("set_mdmlog_nvme[%d]: set_mdmlog_to_nvme success,mdmlog_buf=%s.\n", __LINE__, mdmlog_buf);
     }
 
-    printk(KERN_ERR"[%d] mdmlog_buf[0]=%c, mdmlog_buf[1]=%c, mdmlog_buf[2]=%c.\n",__LINE__,
+    pr_err("[%d] mdmlog_buf[0]=%c, mdmlog_buf[1]=%c, mdmlog_buf[2]=%c.\n",__LINE__,
         mdmlog_buf[0], mdmlog_buf[1], mdmlog_buf[2]);
     return VOS_OK;
 }
@@ -407,9 +407,9 @@ VOS_VOID diag_BbpMsgInit(VOS_VOID)
 
     /*注册message消息回调*/
     DIAG_MsgProcReg(DIAG_MSG_TYPE_BBP,diag_BbpMsgProc);
-    printk(KERN_ERR"diag modem:modem_reserver define !");
+    pr_err("diag modem:modem_reserver define !");
 
-    printk(KERN_ERR"diag modem:modem_reserver define!\n");
+    pr_err("diag modem:modem_reserver define!\n");
 
     ulRet= platform_driver_register(&bbpds_driver);
     if(VOS_OK != ulRet)
@@ -424,18 +424,18 @@ VOS_VOID diag_BbpMsgInit(VOS_VOID)
         return;
     }
 
-    printk(KERN_ERR"VerInfo->udp_flag = 0x%x\n", VerInfo->udp_flag);
+    pr_err("VerInfo->udp_flag = 0x%x\n", VerInfo->udp_flag);
 
     if(HW_VER_HIONE_UDP_MAGIC == VerInfo->udp_flag) // 通过udp_mask判断硬件形态为udp
     {
         ulRet = set_mdmlog_nvme();
         if(ulRet)
         {
-            printk(KERN_ERR"diag_BbpMsgInit: set_mdmlog_nvme failed.\n");
+            pr_err("diag_BbpMsgInit: set_mdmlog_nvme failed.\n");
         }
         else
         {
-            printk(KERN_ERR"diag_BbpMsgInit: set_mdmlog_nvme success.\n");
+            pr_err("diag_BbpMsgInit: set_mdmlog_nvme success.\n");
         }
     }
 
@@ -454,7 +454,7 @@ extern unsigned long simple_strtoul(const char *cp, char **endp, unsigned int ba
 *
 * 返 回 值  : 无
 *****************************************************************************/
-static int __init diag_BbpDrxDdrEnable(char *pucChar)
+__maybe_unused static int __init diag_BbpDrxDdrEnable(char *pucChar)
 {
     u32      flag;
 
@@ -470,8 +470,8 @@ static int __init diag_BbpDrxDdrEnable(char *pucChar)
         g_stBbpBusAddrInfo.ulAddr    = BBP_SOCP_BUS_ADDR;
         g_stBbpBusAddrInfo.ulSize    = BBP_SOCP_BUS_SIZE;
 
-        printk(KERN_ERR"[%s] enable!\n",__FUNCTION__);
-        printk(KERN_ERR"base addr :0x%x,base size: 0x%x\n",DDR_SOCP_ADDR,DDR_SOCP_SIZE);
+        pr_err("[%s] enable!\n",__FUNCTION__);
+        pr_err("base addr :0x%x,base size: 0x%x\n",DDR_SOCP_ADDR,DDR_SOCP_SIZE);
     }
     else
     {
@@ -483,14 +483,14 @@ static int __init diag_BbpDrxDdrEnable(char *pucChar)
         g_stBbpBusAddrInfo.ulAddr    = 0;
         g_stBbpBusAddrInfo.ulSize    = 0;
 
-        printk(KERN_ERR"[%s] not enable!\n",__FUNCTION__);
+        pr_err("[%s] not enable!\n",__FUNCTION__);
     }
     return 0;
 }
 
+#ifndef MODULE
 early_param("modem_socp_enable",diag_BbpDrxDdrEnable);
-
-
+#endif
 /*****************************************************************************
 * 函 数 名  : modem_cdma_bbpds_reserve_area
 *
@@ -508,19 +508,19 @@ static int __init modem_cdma_bbpds_reserve_area(unsigned long fdt_node, struct r
     char *status ;
     int namesize = 0;
 
-    printk(KERN_ERR"diag modem: modem_cdma_bbpds_reserve_area!\n" );
+    pr_err("diag modem: modem_cdma_bbpds_reserve_area!\n" );
 
     status = (char *)of_get_flat_dt_prop(fdt_node, "status", NULL);
     if (status && (strncmp(status, "ok", strlen("ok")) != 0))
     {
-         printk(KERN_ERR"status is not ok [%s]!\n",status);
+         pr_err("status is not ok [%s]!\n",status);
          return 0;
     }
 
 
     heapname = of_get_flat_dt_prop(fdt_node, "region-name", &namesize);
     if (!heapname || (namesize <= 0)) {
-        printk(KERN_ERR"%s %s %d, no 'region-name' property namesize=%d\n",
+        pr_err("%s %s %d, no 'region-name' property namesize=%d\n",
         __FILE__, __FUNCTION__,__LINE__, namesize);
 
         return 0;
@@ -530,7 +530,7 @@ static int __init modem_cdma_bbpds_reserve_area(unsigned long fdt_node, struct r
     g_stBbpXdataDsAddrInfo.ulSize           = (VOS_UINT32)rmem->size;
     g_stBbpXdataDsAddrInfo.ulAddr           = rmem->base;
 
-    printk(KERN_ERR"[%s]:diag modem: kernel reserved buffer is useful, base 0x%llx, size is 0x%llx\n",
+    pr_err("[%s]:diag modem: kernel reserved buffer is useful, base 0x%llx, size is 0x%llx\n",
                  __FUNCTION__, rmem->base, rmem->size );
     return 0;
 }

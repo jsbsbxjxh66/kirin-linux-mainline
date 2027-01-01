@@ -196,11 +196,8 @@ s32 dump_cp_task_init(void)
         return BSP_ERROR;
     }
     param.sched_priority = 97;
-    if (BSP_OK != sched_setscheduler(pid, SCHED_FIFO, &param))
-    {
-        dump_error("dump_cp_task_init[%d]: sched_setscheduler failed!\n", __LINE__);
-        return BSP_ERROR;
-    }
+    sched_set_fifo(pid);
+    (void)param;
 
     dump_fetal("dump_cp_task_init finish\n");
 

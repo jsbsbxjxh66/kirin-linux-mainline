@@ -436,7 +436,7 @@ VOS_UINT32 atSetNVFactoryBack(VOS_UINT8 ucClientId)
     ulRst = TAF_ACORE_NV_BACKUP_FNV();
     if(ulRst != ERR_MSP_SUCCESS)
     {
-        printk("atSetNVFactoryBack:nv Backup faile! %d", ulRst);
+        pr_info("atSetNVFactoryBack:nv Backup faile! %d", ulRst);
 
         CmdErrProc(ucClientId, ulRst, 0, NULL);
 

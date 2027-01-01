@@ -96,14 +96,11 @@ static inline s32  osl_task_init(
 	tsk =  kthread_run(entry, para, name);
 	if (IS_ERR(tsk))
 	{
-		printk("create kthread %s failed!\n", name);
+		pr_err("create kthread %s failed!\n", name);
 		return ERROR;
 	}
-	if (OK != sched_setscheduler(tsk, SCHED_FIFO, &sch_para))
-	{
-		printk("create kthread %s sched_setscheduler failed!", name);
-		return ERROR;
-	}
+	sched_set_fifo(tsk);
+	(void)sch_para;
 	*task_id =tsk;
 
 	return OK;

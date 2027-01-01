@@ -604,20 +604,20 @@ void ipf_dump_time_stamp(void)
     unsigned int tmp = 0;
     int i;
 
-    printk(" max diff:%u(%uus)\n",
+    pr_info(" max diff:%u(%uus)\n",
               stamp_info->diff_max, stamp_info->diff_max*10/192);
-    printk(" sum diff:%u(%uus)\n",
+    pr_info(" sum diff:%u(%uus)\n",
               stamp_info->diff_sum, stamp_info->diff_max/19);
 
     if (stamp_info->cnt_sum) {
         tmp = stamp_info->diff_sum / stamp_info->cnt_sum;
     }
 
-    printk(" avg diff:%u(%uus)\n", tmp, tmp*10/192);
+    pr_info(" avg diff:%u(%uus)\n", tmp, tmp*10/192);
 
     for (i = 0; i < IPF_MAX_STAMP_ORDER; i++) {
         tmp = ipf_calc_percent(stamp_info->diff_order_cnt[i], stamp_info->cnt_sum);
-        printk(" diff time (%u~%u) (%uus~%uus) count:%u (%u %%)\n",
+        pr_info(" diff time (%u~%u) (%uus~%uus) count:%u (%u %%)\n",
             (0x80000000 >> (31-i)),
             (0xFFFFFFFF >> (31-i)),
             (0x80000000 >> (31-i))/19,
@@ -642,36 +642,36 @@ void bsp_ipf_ad_status(void)
 
 	if((ad0_stat.bits.dl_adq0_buf_epty == 1)&&(ad0_stat.bits.dl_adq0_buf_full == 1))
 	{
-		printk("\r CH1_AD0_BUF_FLAG_ERROR.\n");
+		pr_info("\r CH1_AD0_BUF_FLAG_ERROR.\n");
 	}
 	else if(ad0_stat.bits.dl_adq0_buf_full == 1)
 	{
-		printk("\r CH1_AD0_BUF_NUM 2,2 unused AD in AD_Buff.\n");
+		pr_info("\r CH1_AD0_BUF_NUM 2,2 unused AD in AD_Buff.\n");
 	}
 	else if(ad0_stat.bits.dl_adq0_buf_epty == 1)
 	{
-		printk("\r CH1_AD0_BUF_NUM 0,0 unused AD in AD_Buff.\n");
+		pr_info("\r CH1_AD0_BUF_NUM 0,0 unused AD in AD_Buff.\n");
 	}
 	else
 	{
-		printk("\r CH1_AD0_BUF_NUM 1,1 unused AD in AD_Buff.\n");
+		pr_info("\r CH1_AD0_BUF_NUM 1,1 unused AD in AD_Buff.\n");
 	}
 	
 	if((ad1_stat.bits.dl_adq1_buf_epty == 1)&&(ad1_stat.bits.dl_adq1_buf_full == 1))
 	{
-		printk("\r CH1_AD1_BUF_FLAG_ERROR.\n");
+		pr_info("\r CH1_AD1_BUF_FLAG_ERROR.\n");
 	}
 	else if(ad1_stat.bits.dl_adq1_buf_full == 1)
 	{
-		printk("\r CH1_AD1_BUF_NUM 2,2 unused AD in AD_Buff.\n");
+		pr_info("\r CH1_AD1_BUF_NUM 2,2 unused AD in AD_Buff.\n");
 	}
 	else if(ad1_stat.bits.dl_adq1_buf_epty == 1)
 	{
-		printk("\r CH1_AD1_BUF_NUM 0,0 unused AD in AD_Buff.\n");
+		pr_info("\r CH1_AD1_BUF_NUM 0,0 unused AD in AD_Buff.\n");
 	}
 	else
 	{
-		printk("\r CH1_AD1_BUF_NUM 1,1 unused AD in AD_Buff.\n");
+		pr_info("\r CH1_AD1_BUF_NUM 1,1 unused AD in AD_Buff.\n");
 	}
 	return;
 }

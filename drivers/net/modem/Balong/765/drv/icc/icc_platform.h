@@ -95,9 +95,9 @@ extern "C" {
 #define ICC_SRAM_START_ADDR_ON_THIS_CORE    (ADDR_MACORE_SEND)
 #define ICC_SDDR_S_START_ADDR_ON_THIS_CORE  (ICC_DBG_MSG_ADDR_IN_DDR_S + ICC_DBG_MSG_LEN_IN_DDR_S)
 
-#define  icc_print_error(fmt, ...)    (bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_ICC, "icc: %s "fmt, __FUNCTION__, ##__VA_ARGS__))
-#define  icc_print_info                printk
-#define  icc_print_notice(fmt, ...)   (bsp_trace(BSP_LOG_LEVEL_NOTICE, BSP_MODU_ICC, "%s "fmt, __FUNCTION__, ##__VA_ARGS__))
+#define  icc_print_error(fmt, ...)    (bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_ICC, "%s: " fmt, __FUNCTION__, ##__VA_ARGS__))
+#define  icc_print_info(fmt, ...)     pr_info(fmt, ##__VA_ARGS__)
+#define  icc_print_notice(fmt, ...)   (bsp_trace(BSP_LOG_LEVEL_NOTICE, BSP_MODU_ICC, "%s: " fmt, __FUNCTION__, ##__VA_ARGS__))
 #define  icc_print_debug(fmt, ...) \
 do {                               \
     if (g_icc_dbg.msg_print_sw)    \

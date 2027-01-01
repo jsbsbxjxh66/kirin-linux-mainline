@@ -885,12 +885,8 @@ VOS_VOID NFExt_BindToCpu(VOS_VOID)
     target_pid = current->pid;
 
     /* 获取当前线程的affinity */
-    ret = sched_getaffinity(target_pid, &(g_stExEntity.orig_mask));
-    if (ret < 0)
-    {
-        PS_PRINTF("warning: unable to get cpu affinity\n");
-        return;
-    }
+    cpumask_copy(&(g_stExEntity.orig_mask), current->cpus_ptr);
+    ret = 0;
 
     PSACORE_MEM_SET(&(g_stExEntity.curr_mask), cpumask_size(), 0, cpumask_size());
 
@@ -910,7 +906,7 @@ VOS_VOID NFExt_BindToCpu(VOS_VOID)
         return;
     }
 
-    ret = sched_setaffinity(target_pid, &(g_stExEntity.curr_mask));
+    ret = set_cpus_allowed_ptr(current, &(g_stExEntity.curr_mask));
     if (ret < 0)
     {
         PS_PRINTF("warning: unable to set cpu affinity\n");

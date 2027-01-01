@@ -129,7 +129,7 @@ VOS_VOID diag_PktTimeoutClear(VOS_VOID)
                 blist_del(&pTempNode->FrameList);
             }
 
-            printk(KERN_ERR"[debug] diag_PktTimeoutClear delete node.\n");
+            pr_err("[debug] diag_PktTimeoutClear delete node.\n");
 
             if(VOS_NULL_PTR != pTempNode->pFrame)
             {

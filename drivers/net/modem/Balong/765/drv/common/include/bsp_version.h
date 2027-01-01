@@ -69,7 +69,7 @@ extern "C" {
 #define VER_OK 0
 #endif
 
-#define ver_print_error(fmt, ...)   (bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_VERSION, "[version]: <%s> "fmt, __FUNCTION__, ##__VA_ARGS__))
+#define ver_print_error(fmt, ...)   (bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_VERSION, "%s: " fmt, __FUNCTION__, ##__VA_ARGS__))
 
 #define HW_VER_INVALID				(BSP_U32)0XFFFFFFFF
 #define HW_VER_UDP_MASK				(BSP_U32)0XFF000000 	    /*MBB UDPµ¥°åÑÚÂë*/

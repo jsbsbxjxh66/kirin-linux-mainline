@@ -306,14 +306,14 @@ s32 bsp_init_poll(u32 u32PoolType)
         break;
 
     default:
-        printk("Invalid pool type:%d, line:%d\n",  u32PoolType,  __LINE__);
+        pr_info("Invalid pool type:%d, line:%d\n",  u32PoolType,  __LINE__);
         return BSP_ERROR;
     }
     if(u32PoolType == MEM_ICC_DDR_POOL)
     {
         if (!pAllocInfo->memPoolInfo.u32BaseAddr )
         {
-            printk("Invalid pool ptr, line:%d\n", __LINE__);
+            pr_info("Invalid pool ptr, line:%d\n", __LINE__);
             return BSP_ERROR;
         }
         /* 初始化其他全局变量 */
@@ -437,7 +437,7 @@ u8* bsp_memory_alloc(u32 u32PoolType, u32 u32Size)
     /* 如果没有找到则直接返回失败 */
     if (cnt >= MEM_ALLOC_LIST_NUM)
     {
-        printk(
+        pr_info(
                   "Invalid malloc size:%d, line:%d\n", u32Size, __LINE__);
         return NULL;
     }
@@ -489,7 +489,7 @@ void bsp_memory_free(u32 u32PoolType, void* pMem, u32 u32Size)
     /* 判断该节点是否有效 */
     if (cnt >= MEM_ALLOC_LIST_NUM)
     {
-        printk("bsp_pool_alloc Fail, size:%d, line:%d\n", u32Size, __LINE__);
+        pr_info("bsp_pool_alloc Fail, size:%d, line:%d\n", u32Size, __LINE__);
         return;
     }
 #endif
@@ -550,6 +550,7 @@ s32 bsp_mem_ccore_reset_cb(DRV_RESET_CB_MOMENT_E enParam, int userdata)
 /**************************************************************************
   接口实现
 **************************************************************************/
+s32 bsp_mem_init(void);
 s32 bsp_mem_init(void)
 {
     u32 u32PoolType = 0;
@@ -573,7 +574,7 @@ s32 bsp_mem_init(void)
     u32MaxInitNum = MEM_POOL_MAX;
     if (bsp_usr_init() != BSP_OK)
     {
-        printk("bsp_usr_init call fail, line:%d\n", __LINE__);
+        pr_info("bsp_usr_init call fail, line:%d\n", __LINE__);
     }
 
     for (u32PoolType = (u32)MEM_NORM_DDR_POOL; u32PoolType < (u32)u32MaxInitNum; u32PoolType++)
@@ -593,7 +594,6 @@ s32 bsp_mem_init(void)
     mb();
     return BSP_OK;
 }
-module_init(bsp_mem_init);
 
 s32 bsp_set_most_used_size(u32 u32Size, u32 u32PoolType)
 {
@@ -609,7 +609,7 @@ s32 bsp_set_most_used_size(u32 u32Size, u32 u32PoolType)
 
     if (u32Item >= MEM_ALLOC_LIST_NUM)
     {
-        printk("invalid size:%d, line:%d\n", u32Size, __LINE__);
+        pr_info("invalid size:%d, line:%d\n", u32Size, __LINE__);
         return BSP_ERROR;
     }
 
@@ -707,14 +707,14 @@ void  bsp_free_dbg(void* pMem, u8* pFileName, u32 u32Line)
     /* 检查当前内存是否有效 */
     if (bsp_ptr_invalid(pMem))
     {
-        printk("invalid mem block, ptr:0x%lx, line:%d\n", (unsigned long)pMem, __LINE__);
+        pr_info("invalid mem block, ptr:0x%lx, line:%d\n", (unsigned long)pMem, __LINE__);
         return;
     }
 
     if (MEM_FREE == MEM_ITEM_STATUS(pMem) ||
         MEM_NORM_DDR_POOL != MEM_ITEM_FLAGS(pMem))
     {
-        printk("warning! ptr:0x%lx, may free twice, or wrong mem flags line:%d\n", (unsigned long)pMem, __LINE__);
+        pr_info("warning! ptr:0x%lx, may free twice, or wrong mem flags line:%d\n", (unsigned long)pMem, __LINE__);
         return;
     }
 #endif
@@ -771,7 +771,7 @@ void* bsp_smalloc_dbg(u32 u32Size, MEM_POOL_TYPE enFlags, u8* pFileName, u32 u32
 #ifdef __BSP_MEM_DEBUG__
     if ((u32)enFlags >= MEM_POOL_MAX)
     {
-        printk("invalid mem enFlags:%d, line:%d\n", (u32)enFlags, __LINE__);
+        pr_info("invalid mem enFlags:%d, line:%d\n", (u32)enFlags, __LINE__);
         return NULL;
     }
 #endif
@@ -813,7 +813,7 @@ void  bsp_sfree(void* pMem)
         MEM_FREE == MEM_ITEM_STATUS(pMem)       ||
         MEM_ITEM_FLAGS(pMem) == MEM_NORM_DDR_POOL)
     {
-        printk("warning! ptr:0x%lx, invalid mem block, or may free twice, or wrong mem flags line:%d\n", (unsigned long)pMem, __LINE__);
+        pr_info("warning! ptr:0x%lx, invalid mem block, or may free twice, or wrong mem flags line:%d\n", (unsigned long)pMem, __LINE__);
         return;
     }
 #endif

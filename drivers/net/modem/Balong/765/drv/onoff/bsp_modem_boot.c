@@ -84,25 +84,25 @@ static int modem_power_off_flag = 0;
 static int modem_power_on_flag = 0;
 spinlock_t modem_power_spinlock;
 
-
 int mdrv_set_modem_state(unsigned int state)
 {
     if (!balong_driver_plat_data){
-        printk("Balong_power %s:%d not init.\n", __FUNCTION__, __LINE__);
+        pr_info("Balong_power %s:%d not init.\n", __FUNCTION__, __LINE__);
         return -EINVAL;
     }
     if (state >= MODEM_INVALID){
-        printk("Balong_power %s:%d invalid state 0x%x.\n", __FUNCTION__, __LINE__, state);
+        pr_info("Balong_power %s:%d invalid state 0x%x.\n", __FUNCTION__, __LINE__, state);
         return -EINVAL;
     }
 
     balong_driver_plat_data->modem_state = state;
 
     if (balong_driver_plat_data->modem_state == MODEM_READY) {
-        printk(KERN_ERR"Balong_power %s:%d set state %d ,time slice %d\n", __FUNCTION__, __LINE__, state, bsp_get_elapse_ms());
+        pr_err("Balong_power %s:%d set state %d ,time slice %d\n", __FUNCTION__, __LINE__, state, bsp_get_elapse_ms());
     } else {
-        printk(KERN_ERR"Balong_power %s:%d set state %d\n", __FUNCTION__, __LINE__, state);
+        pr_err("Balong_power %s:%d set state %d\n", __FUNCTION__, __LINE__, state);
     }
+
 
     return 0;
 }
@@ -112,11 +112,11 @@ static ssize_t balong_power_get(struct device *dev, struct device_attribute *att
     ssize_t len;
 
     if (!balong_driver_plat_data) {
-        printk(KERN_ERR"Balong_power %s:%d not init.\n", __FUNCTION__, __LINE__);
+        pr_err("Balong_power %s:%d not init.\n", __FUNCTION__, __LINE__);
         return 0;
     }
     if (balong_driver_plat_data->modem_state >= MODEM_INVALID){
-        printk(KERN_ERR"Balong_power : %s:%d Invalid state 0x%x now is set.\n", __FUNCTION__, __LINE__, balong_driver_plat_data->modem_state);
+        pr_err("Balong_power : %s:%d Invalid state 0x%x now is set.\n", __FUNCTION__, __LINE__, balong_driver_plat_data->modem_state);
         return 0;
     }
 
@@ -262,7 +262,7 @@ static int bsp_power_probe(struct platform_device *pdev)
     ret |= device_create_file(&(pdev->dev), &dev_attr_modem_state);
     if (ret)
     {
-        printk("fail to creat modem boot sysfs\n");
+        pr_info("fail to creat modem boot sysfs\n");
         return ret;
     }
 
@@ -289,16 +289,16 @@ static struct platform_driver balong_power_drv = {
     },/*lint !e785*/
 };/*lint !e785*/
 
-static int bsp_modem_boot_init(void);
+int bsp_modem_boot_init(void);
 
-static int __init bsp_modem_boot_init(void)
+int bsp_modem_boot_init(void)
 {
     int ret;
 
     ret = platform_device_register(&balong_power_device);
     if(ret)
     {
-        printk("register his_modem boot device failed.\n");
+        pr_info("register his_modem boot device failed.\n");
         return ret;
     }
     spin_lock_init(&modem_power_spinlock);
@@ -306,12 +306,12 @@ static int __init bsp_modem_boot_init(void)
     ret = platform_driver_register(&balong_power_drv);  /*lint !e64*/
     if(ret)
     {
-        printk("register his_modem boot driver failed.\n");
+        pr_info("register his_modem boot driver failed.\n");
         platform_device_unregister(&balong_power_device);
     }
+
 
     return ret;
 }
 
-module_init(bsp_modem_boot_init);
 

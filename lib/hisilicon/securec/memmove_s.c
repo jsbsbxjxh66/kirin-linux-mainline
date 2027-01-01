@@ -73,4 +73,4 @@ errno_t memmove_s(void *dest, size_t destMax, const void *src, size_t count)
 	return EOK;
 }
 
-
+EXPORT_SYMBOL(memmove_s);

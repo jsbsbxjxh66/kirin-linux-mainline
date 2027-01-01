@@ -371,7 +371,8 @@ VOS_VOID APP_VCOM_Setup(
 }
 
 
-VOS_INT __init APP_VCOM_Init(VOS_VOID)
+VOS_INT APP_VCOM_Init(VOS_VOID);
+VOS_INT APP_VCOM_Init(VOS_VOID)
 {
     VOS_INT                             iResult1;
     VOS_INT                             iResult2;
@@ -380,7 +381,7 @@ VOS_INT __init APP_VCOM_Init(VOS_VOID)
     APP_VCOM_DEV_CTX_STRU              *pstVcomCtx;
     APP_VCOM_DEV_ENTITY_STRU           *pstVcomDevp;
 
-    printk("APP_VCOM_Init entry,%u",VOS_GetSlice());
+    pr_info("APP_VCOM_Init entry,%u",VOS_GetSlice());
 
     pstVcomCtx = VOS_NULL_PTR;
     pstVcomDevp  = VOS_NULL_PTR;
@@ -463,7 +464,7 @@ VOS_INT __init APP_VCOM_Init(VOS_VOID)
         sema_init(&pstVcomDevp->stWrtSem, 1);
     }
 
-    printk("APP_VCOM_Init eixt,%u",VOS_GetSlice());
+    pr_info("APP_VCOM_Init eixt,%u",VOS_GetSlice());
 
     return VOS_OK;
 }
@@ -1034,11 +1035,10 @@ VOS_VOID APP_VCOM_MNTN_LogPrintf(VOS_CHAR *pcFmt, ...)
     APP_VCOM_LOG_FORMAT(ulPrintLength, acBuf, APP_VCOM_TRACE_BUF_LEN, pcFmt);
     /*lint +e713 +e507*/
 
-    printk(KERN_ERR "%s", acBuf);
+    pr_err( "%s", acBuf);
     return;
 }
 
-module_init(APP_VCOM_Init);
 
 
 

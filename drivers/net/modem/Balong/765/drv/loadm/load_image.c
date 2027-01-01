@@ -76,12 +76,29 @@
 
 #define MODEM_IMAGE_PATH    "/modem_fw/"
 #define MODEM_IMAGE_PATH_VENDOR    "/vendor/modem/modem_fw/"
+/* Mainline firmware location (files from the modem_fw partition). */
+#define MODEM_IMAGE_PATH_FIRMWARE  "/lib/firmware/modem/"
 #define VRL_SIZE                    (0x1000)  /*VRL 4K*/
 
 char* modem_fw_dir = MODEM_IMAGE_PATH;
 
 /* 带安全OS需要安全加载，预留连续内存，否则在系统长时间运行后，单独复位时可能申请不到连续内存 */
-static  u8 SECBOOT_BUFFER[SECBOOT_BUFLEN];
+/*
+ * The SECBOOT TA reads the image from this buffer through a raw non-secure
+ * physical address passed in TEEC_VALUE parameters.  A static module buffer
+ * can land above 4 GiB (module .bss is vmalloc-backed), which the TA rejects;
+ * keep the staging buffer in ZONE_DMA32 so it always has a 32-bit physical
+ * address.
+ */
+static u8 *secboot_buffer;
+
+static u8 *secboot_get_buffer(void)
+{
+	if (!secboot_buffer)
+		secboot_buffer = (u8 *)__get_free_pages(GFP_KERNEL | GFP_DMA32,
+							get_order(SECBOOT_BUFLEN));
+	return secboot_buffer;
+}
 
 struct image_type_name
 {
@@ -113,7 +130,11 @@ int modem_dir_init(void);
  int modem_dir_init(void)
 {
 
-    if(!bsp_access((s8*) MODEM_IMAGE_PATH_VENDOR,0))
+    if(!bsp_access((s8*) MODEM_IMAGE_PATH_FIRMWARE,0))
+    {
+         modem_fw_dir = MODEM_IMAGE_PATH_FIRMWARE;
+     }
+     else if(!bsp_access((s8*) MODEM_IMAGE_PATH_VENDOR,0))
     {
          modem_fw_dir = MODEM_IMAGE_PATH_VENDOR;
      }
@@ -397,6 +418,10 @@ static int trans_data_to_os(enum SVC_SECBOOT_IMG_TYPE  image,
     unsigned long paddr;
     paddr = MDDR_FAMA(run_addr);
 
+    sec_print_info("copy data: img %d dst 0x%llx off 0x%x src 0x%llx size 0x%x\n",
+                   (int)image, (unsigned long long)paddr, offset,
+                   (unsigned long long)virt_to_phys(buf), size);
+
     operation.started = 1;
     operation.cancel_flag = 0;
     operation.paramTypes =
@@ -537,7 +562,7 @@ static int load_data_to_secos(const char* file_name, u32 offset, u32 size,
         else
             read_bytes = remain_bytes;
 
-        readed_bytes = read_file(file_name, skip_offset + file_offset, (u32)read_bytes, (s8 *)SECBOOT_BUFFER);
+        readed_bytes = read_file(file_name, skip_offset + file_offset, (u32)read_bytes, (s8 *)secboot_get_buffer());
         if (readed_bytes < 0 || readed_bytes != read_bytes) {
             sec_print_err("read_file %s err: readed_bytes 0x%x\n", file_name, readed_bytes);
             return readed_bytes;
@@ -552,7 +577,7 @@ static int load_data_to_secos(const char* file_name, u32 offset, u32 size,
             load_position_offset = (u32)(image->ddr_size - (u32)remain_bytes);
         }
 
-        ret = trans_data_to_os(image->etype, image->run_addr,  (void *)(SECBOOT_BUFFER), load_position_offset+file_offset, (u32)read_bytes);
+        ret = trans_data_to_os(image->etype, image->run_addr,  (void *)(secboot_get_buffer()), load_position_offset+file_offset, (u32)read_bytes);
         sec_print_info("trans data ot os: etype 0x%x ,load_offset 0x%x, to secos file_offset 0x%x, bytes 0x%x success\n",
             image->etype, load_position_offset+file_offset, file_offset, read_bytes);
 
@@ -635,7 +660,7 @@ s32 load_image(enum SVC_SECBOOT_IMG_TYPE ecoretype, u32 run_addr, u32 ddr_size)
     /*load vrl data to sec os*/
     if(is_sec)
     {
-        readed_bytes = read_file(file_name, 0, VRL_SIZE, (char*)SECBOOT_BUFFER);
+        readed_bytes = read_file(file_name, 0, VRL_SIZE, (char*)secboot_get_buffer());
         if(readed_bytes < 0 || readed_bytes != VRL_SIZE)
         {
             sec_print_err("read_file %s error, readed_bytes 0x%x!\n", file_name, readed_bytes);
@@ -643,7 +668,7 @@ s32 load_image(enum SVC_SECBOOT_IMG_TYPE ecoretype, u32 run_addr, u32 ddr_size)
             goto error;
         }
 
-        ret = trans_vrl_to_os(image->etype, (void *)(SECBOOT_BUFFER), VRL_SIZE);
+        ret = trans_vrl_to_os(image->etype, (void *)(secboot_get_buffer()), VRL_SIZE);
         if(ret)
         {
             /* cov_verified_start */
@@ -811,7 +836,7 @@ static s32 load_and_verify_dtb_data(void)
         }
         sec_print_info("modem dtb vrl_offset %d, vrl_size %d\n", dt_entry_ptr.vrl_offset,dt_entry_ptr.vrl_size);
 
-        readed_bytes = read_file(file_name, offset + dt_entry_ptr.vrl_offset,dt_entry_ptr.vrl_size, (char*)SECBOOT_BUFFER);
+        readed_bytes = read_file(file_name, offset + dt_entry_ptr.vrl_offset,dt_entry_ptr.vrl_size, (char*)secboot_get_buffer());
         condition = readed_bytes < 0 || (u32)readed_bytes != dt_entry_ptr.vrl_size;
         if (condition)
         {
@@ -820,7 +845,7 @@ static s32 load_and_verify_dtb_data(void)
             goto err_out;
         }
 
-        ret = trans_vrl_to_os(image->etype, (void *)(SECBOOT_BUFFER), VRL_SIZE);
+        ret = trans_vrl_to_os(image->etype, (void *)(secboot_get_buffer()), VRL_SIZE);
         if(ret)
         {
             sec_print_err("trans_vrl_to_os error, ret 0x%x!\n", ret);

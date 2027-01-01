@@ -121,7 +121,7 @@ static int udiAdpAcmInit(void)
 	pDrvInterface = kmalloc(sizeof(UDI_DRV_INTEFACE_TABLE), GFP_KERNEL);
 	if (NULL == pDrvInterface)
 	{
-		printk(KERN_ERR "BSP_MODU_UDI NO Mem, line:%d\n", __LINE__);
+		pr_err( "BSP_MODU_UDI NO Mem, line:%d\n", __LINE__);
 		return (-1);
 	}
 	memset_s((void*)pDrvInterface, sizeof(*pDrvInterface), 0, sizeof(UDI_DRV_INTEFACE_TABLE));

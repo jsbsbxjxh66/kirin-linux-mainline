@@ -899,6 +899,7 @@ s32 icc_channel_empty(u32 channel_id)
 	return ICC_OK;
 }
 
+s32 bsp_icc_init(void);
 s32 bsp_icc_init(void)
 {
 
@@ -1304,5 +1305,4 @@ EXPORT_SYMBOL(bsp_icc_event_register);  /*lint !e19 */
 EXPORT_SYMBOL(bsp_icc_event_unregister);/*lint !e19 */
 EXPORT_SYMBOL(bsp_icc_dynamic_event_register);/*lint !e19 */
 EXPORT_SYMBOL(icc_channel_empty);/*lint !e19 */
-arch_initcall(bsp_icc_init);            /*lint !e19 !e132 !e578*/
 

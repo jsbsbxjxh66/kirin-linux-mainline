@@ -125,6 +125,7 @@ struct TC_NS_Callback_List {
 static void tc_notify_fn(struct work_struct *dummy);
 
 static struct TC_NS_Callback_List g_ta_callback_func_list;
+static bool g_ta_callback_list_inited;
 static DECLARE_WORK(tc_notify_work, tc_notify_fn);
 static struct workqueue_struct *tz_spi_wq;
 
@@ -388,6 +389,23 @@ static void TST_get_timer_type(int *type)
 	*type = g_timer_type;
 }
 
+/*
+ * tz_spi_init() only runs when the TEE client is initialised (trusted_core
+ * node enabled).  Callers in other built-in/module drivers are guarded only by
+ * CONFIG_TZDRIVER, so make the list usable without TEEOS instead of walking a
+ * zero-initialised list head (observed Oops from the Balong modem SIM init).
+ */
+static void tz_callback_list_ensure_init(void)
+{
+	if (g_ta_callback_list_inited)
+		return;
+
+	INIT_LIST_HEAD(&g_ta_callback_func_list.callback_list);
+	mutex_init(&g_ta_callback_func_list.callback_list_lock);
+	g_ta_callback_func_list.callback_count = 0;
+	g_ta_callback_list_inited = true;
+}
+
 int TC_NS_RegisterServiceCallbackFunc(char *uuid, void *func, 				      void *private_data);
 int TC_NS_RegisterServiceCallbackFunc(char *uuid, void *func,
 				      void *private_data)
@@ -400,6 +418,7 @@ int TC_NS_RegisterServiceCallbackFunc(char *uuid, void *func,
 	if (NULL == uuid || NULL == func)
 		return -EINVAL;
 
+	tz_callback_list_ensure_init();
 	mutex_lock(&g_ta_callback_func_list.callback_list_lock);
 	if (g_ta_callback_func_list.callback_count > MAX_CALLBACK_COUNT) {
 		mutex_unlock(&g_ta_callback_func_list.callback_list_lock);
@@ -644,6 +663,7 @@ int tz_spi_init(struct device *class_dev, struct device_node *np)
 	g_ta_callback_func_list.callback_count = 0;
 	INIT_LIST_HEAD(&g_ta_callback_func_list.callback_list);
 	mutex_init(&g_ta_callback_func_list.callback_list_lock);
+	g_ta_callback_list_inited = true;
 
 	if (!g_notify_data) {
 		g_notify_data =

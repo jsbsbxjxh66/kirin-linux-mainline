@@ -123,10 +123,10 @@ do {    \
     }   \
 }while(0)
 
-#define diag_crit(fmt, ...)     (printk(KERN_CRIT "[CRIT]<%s>%d "fmt,__FUNCTION__, __LINE__, ##__VA_ARGS__))
-#define diag_error(fmt, ...)    (printk(KERN_ERR "[ERROR]<%s>%d "fmt,__FUNCTION__, __LINE__, ##__VA_ARGS__))
-#define diag_warning(fmt, ...)  (printk(KERN_WARNING "[WARNING]<%s>%d "fmt,__FUNCTION__, __LINE__, ##__VA_ARGS__))
-#define diag_debug(fmt, ...)    (printk(KERN_DEBUG "[DEBUG]<%s>%d "fmt,__FUNCTION__, __LINE__, ##__VA_ARGS__))
+#define diag_crit(fmt, ...)     (pr_crit("%s:%d: " fmt, __FUNCTION__, __LINE__, ##__VA_ARGS__))
+#define diag_error(fmt, ...)    (pr_err("%s:%d: " fmt, __FUNCTION__, __LINE__, ##__VA_ARGS__))
+#define diag_warning(fmt, ...)  (pr_warn("%s:%d: " fmt, __FUNCTION__, __LINE__, ##__VA_ARGS__))
+#define diag_debug(fmt, ...)    (pr_debug("%s:%d: " fmt, __FUNCTION__, __LINE__, ##__VA_ARGS__))
 
 
 /* debug定时器时长 */

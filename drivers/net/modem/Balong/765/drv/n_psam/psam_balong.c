@@ -526,7 +526,7 @@ static int psam_probe(struct platform_device *pdev)
     }
     
     g_psam_device->debug.init_ok = 1;
-    printk(KERN_ALERT "psam init ok!\n");
+    pr_alert( "psam init ok!\n");
 
     return 0;
 }
@@ -555,11 +555,20 @@ static struct platform_driver psam_pltfm_driver = {
 	},
 };
 
-module_platform_driver(psam_pltfm_driver);//lint !e64
+int psam_pltfm_driver_init(void);
+void psam_pltfm_driver_exit(void);
+
+int psam_pltfm_driver_init(void)
+{
+	return platform_driver_register(&psam_pltfm_driver);
+}
+
+void psam_pltfm_driver_exit(void)
+{
+	platform_driver_unregister(&psam_pltfm_driver);
+}
 EXPORT_SYMBOL(g_psam_device);
 EXPORT_SYMBOL(psam_srset);
 EXPORT_SYMBOL(psam_reinit_regs);
 EXPORT_SYMBOL(psam_register_adq_empty_dlcb);
-MODULE_DESCRIPTION("Balong Specific Psam Driver");
-MODULE_LICENSE("GPL v2");
 MODULE_ALIAS("platform:psam");

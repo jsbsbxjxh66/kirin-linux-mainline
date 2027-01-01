@@ -6,6 +6,8 @@
  * file is built-in only (every consumer is a bool Kconfig option), which is
  * what allows the unexported filename_mkdirat() helper to be called here.
  */
+#define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
+
 #include <linux/blkdev.h>
 #include <linux/device/class.h>
 #include <linux/err.h>
@@ -185,7 +187,7 @@ long sys_lseek(unsigned int fd, long offset, unsigned int whence)
 
 void ramoops_console_write_buf(const char *buf, size_t len)
 {
-	printk(KERN_DEFAULT "%.*s", (int)len, buf);
+	pr_info("%.*s", (int)len, buf);
 }
 
 /*
@@ -653,3 +655,9 @@ bool pd_dpm_check_cc_vbus_short(void)
 	return false;
 }
 
+EXPORT_SYMBOL_GPL(sys_ioctl);
+
+EXPORT_SYMBOL_GPL(sys_lseek);
+EXPORT_SYMBOL_GPL(sys_getdents64);
+
+EXPORT_SYMBOL_GPL(sys_llseek);

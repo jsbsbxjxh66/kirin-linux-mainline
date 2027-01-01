@@ -119,7 +119,7 @@ extern struct nv_global_ctrl_stru * g_flash_emmc_info_ptr;
 #define nv_pm_trace(icc_req)\
     if(g_nv_ctrl.pmSw == true)\
     {\
-        printk(KERN_ERR"[C SR]NV slice0x%x,ID:0x%x\n",icc_req.send_slice,icc_req.data.itemid);\
+        pr_err("[C SR]NV slice0x%x,ID:0x%x\n",icc_req.send_slice,icc_req.data.itemid);\
         bsp_pm_log_type(PM_OM_NVA, 0, (u32)sizeof(icc_req), (void *)&icc_req);\
         g_nv_ctrl.pmSw = false;\
     };

@@ -836,6 +836,7 @@ OM_ACPU_DEBUG_INFO * PPM_ComPpmGetDebugInfo(void)
 
 
 
+int PPM_InitPhyPort(void);
 int PPM_InitPhyPort(void)
 {
     if (BSP_OK != PPM_PortInit())
@@ -848,7 +849,6 @@ int PPM_InitPhyPort(void)
     ppm_printf("diag ppm init ok\n");
     return BSP_OK;
 }
-module_init(PPM_InitPhyPort);
 
 
 u32 PPM_PortInit(void)

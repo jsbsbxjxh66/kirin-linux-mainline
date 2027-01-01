@@ -200,3 +200,4 @@ errno_t strcpy_s(char *strDest, size_t destMax, const char *strSrc)
 	return strcpy_error(strDest, destMax, strSrc);
 }
 
+EXPORT_SYMBOL(strcpy_s);

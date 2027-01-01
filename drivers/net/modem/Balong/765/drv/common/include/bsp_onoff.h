@@ -60,7 +60,7 @@
 void drv_shut_down( DRV_SHUTDOWN_REASON_E enReason, unsigned int  delay_in_ms );
 
 #define EXCH_ONOFF_LOG_MAX      (0x400*16)
-#define pr_dbg printk
+#define pr_dbg(fmt, ...) pr_debug(fmt, ##__VA_ARGS__)
 
 typedef struct _tagCtrlMsg
 {

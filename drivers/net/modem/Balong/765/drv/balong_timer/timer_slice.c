@@ -351,5 +351,4 @@ EXPORT_SYMBOL(bsp_slice_getcurtime);
 EXPORT_SYMBOL(bsp_slice_getcurtime_hrt);
 EXPORT_SYMBOL(slice_set_judgetime);
 
-core_initcall(bsp_slice_init);
 

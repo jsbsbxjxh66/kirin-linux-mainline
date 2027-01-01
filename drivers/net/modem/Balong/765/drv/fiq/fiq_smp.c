@@ -72,7 +72,7 @@ static void send_fiq(void)
 		regval &= (~((u32)bit_tmp));
 		writel(regval,(volatile void *)g_fiq_ctrl.per_cpu_fiq[0].sysctrl_fiq_enable_reg);
 	}
-	pr_err("[fiq]fiq send timestamp = 0x%x\n",bsp_get_slice_value());
+	pr_err("fiq send timestamp = 0x%x\n",bsp_get_slice_value());
 }
 static int check_fiq_receive(void)
 {
@@ -80,7 +80,7 @@ static int check_fiq_receive(void)
 	/* 0 = every CCPU core handled the FIQ, 1 = at least one missed it */
 	u32 result = (u32)0;
 	udelay(2000);/*lint !e747 !e774 !e778*/
-	pr_err("[fiq]check this time fiq status***\n");
+	pr_err("check this time fiq status***\n");
 
 	for(index_fiq = (u32)0; index_fiq < (u32)CCPU_CORE_NUM; index_fiq++)
 	{
@@ -106,7 +106,7 @@ static int check_fiq_receive(void)
 static void check_fiq_send(void)
 {
 	u32 index_fiq;
-	pr_err("[fiq]check lost time fiq status***\n");
+	pr_err("check lost time fiq status***\n");
 	for(index_fiq = (u32)0; index_fiq < (u32)CCPU_CORE_NUM; index_fiq++)
 	{
 		pr_err("[fiq%d]fiq status regval[%pK]=0x%x[bit%d]\n",index_fiq,(g_fiq_ctrl.per_cpu_fiq[index_fiq].sysctrl_fiq_status_reg), readl((volatile const void *)(g_fiq_ctrl.per_cpu_fiq[index_fiq].sysctrl_fiq_status_reg)), g_fiq_ctrl.per_cpu_fiq[index_fiq].sysctrl_fiq_status_bit);
@@ -121,12 +121,12 @@ int bsp_send_cp_fiq(fiq_num fiq_num_t)
 {
 	if (!g_fiq_ctrl.fiq_init)
 	{
-		pr_err("[fiq]fiq no init,send_cp_fiq too early\n");
+		pr_err("fiq no init,send_cp_fiq too early\n");
 		return BSP_ERROR;
 	}
 	if(fiq_num_t >= FIQ_MAX)
 	{
-		pr_err("[fiq]fiq_num = %d error\n",fiq_num_t);
+		pr_err("fiq_num = %d error\n",fiq_num_t);
 		return BSP_ERROR;
 	}
 	/*检查上一次发送的情况*/
@@ -142,7 +142,8 @@ int bsp_send_cp_fiq(fiq_num fiq_num_t)
 	return check_fiq_receive();
 }
 
-static int fiq_init(void)
+int fiq_init(void);
+int fiq_init(void)
 {
 	struct device_node *node;
 	u32 tmp;
@@ -152,7 +153,7 @@ static int fiq_init(void)
 	node = of_find_compatible_node(NULL, NULL, "hisilicon,fiq");
 	if (!node)
 	{
-		pr_err("[fiq]get hisilicon,fiq fail!\n");
+		pr_err("get hisilicon,fiq fail!\n");
 		return -1;
 	}
 
@@ -162,7 +163,7 @@ static int fiq_init(void)
 	 */
 	if (!of_device_is_available(node))
 	{
-		pr_err("[fiq]node disabled, skip\n");
+		pr_err("node disabled, skip\n");
 		return -1;
 	}
 
@@ -174,12 +175,12 @@ static int fiq_init(void)
 	g_fiq_ctrl.sysctrl_base_addr = of_iomap(node, 0);
 	if (!g_fiq_ctrl.sysctrl_base_addr)
 	{
-		pr_err("[fiq]of iomap fail\n");
+		pr_err("of iomap fail\n");
 		return -1;
 	}
 	if(of_property_read_u32_array(node, "chip_type", &g_fiq_ctrl.chip_type, (unsigned long)1))
 	{
-		pr_err("[fiq]hisilicon,fiq chip_type dts node not found!\n");
+		pr_err("hisilicon,fiq chip_type dts node not found!\n");
 		return -1;
 	}
 	
@@ -224,11 +225,10 @@ static int fiq_init(void)
 	writel(0xFFFFFFFF, (volatile  void *)SHM_FIQ_BARRIER);
 
 	g_fiq_ctrl.fiq_init = 0x1;
-	pr_err("[fiq]init OK\n");
+	pr_err("init OK\n");
 	return 0;
 }
 /*lint --e{528} */
-arch_initcall(fiq_init);
 EXPORT_SYMBOL(bsp_send_cp_fiq);            /*lint !e19 */
 
 /*lint -restore +e754 +e550 +e528*/

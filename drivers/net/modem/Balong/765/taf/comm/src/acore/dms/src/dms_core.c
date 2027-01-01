@@ -393,9 +393,10 @@ VOS_UINT32 DMS_DsFidInit(enum VOS_INIT_PHASE_DEFINE ip)
 }
 
 
-VOS_INT __init DMS_InitPorCfgFile(VOS_VOID)
+VOS_INT DMS_InitPorCfgFile(VOS_VOID);
+VOS_INT DMS_InitPorCfgFile(VOS_VOID)
 {
-    printk("DMS_InitPorCfgFile,entry,%u",VOS_GetSlice());
+    pr_info("DMS_InitPorCfgFile,entry,%u",VOS_GetSlice());
 
     g_stDmsMainInfo.bPortCfgFlg     = VOS_FALSE;
     g_stDmsMainInfo.bPortOpenFlg    = VOS_FALSE;
@@ -407,7 +408,7 @@ VOS_INT __init DMS_InitPorCfgFile(VOS_VOID)
         return -ENOMEM;
     }
 
-    printk("DMS_InitPorCfgFile,exit,%u",VOS_GetSlice());
+    pr_info("DMS_InitPorCfgFile,exit,%u",VOS_GetSlice());
 
     return 0;
 }
@@ -501,8 +502,6 @@ ssize_t DMS_WritePortCfgFile(
     return (ssize_t)len;
 }
 
-module_init(DMS_InitPorCfgFile);
-module_init(DMS_InitGetSliceFile);
 
 
 VOS_UINT32 DMS_RegOmChanDataReadCB(
@@ -515,7 +514,7 @@ VOS_UINT32 DMS_RegOmChanDataReadCB(
     /* 检查通道号和函数指针 */
     if ((enChan >= DMS_OM_CHAN_BUTT) || (VOS_NULL_PTR == pFunc))
     {
-        printk(KERN_ERR "[%s][LINE: %d] Invalid channel %d.\n",
+        pr_err( "[%s][LINE: %d] Invalid channel %d.\n",
             __func__, __LINE__, (VOS_INT)enChan);
         return VOS_ERR;
     }
@@ -538,7 +537,7 @@ VOS_UINT32 DMS_RegOmChanEventCB(
     /* 检查通道号 */
     if ((enChan >= DMS_OM_CHAN_BUTT) || (VOS_NULL_PTR == pFunc))
     {
-        printk(KERN_ERR "[%s][LINE: %d] Invalid channel %d.\n",
+        pr_err( "[%s][LINE: %d] Invalid channel %d.\n",
             __func__, __LINE__, (VOS_INT)enChan);
         return VOS_ERR;
     }
@@ -660,7 +659,7 @@ VOS_UINT32 DMS_NLK_CfgOpen(
     /* 检查承载号 */
     if (enPhyBear >= DMS_NLK_PHY_BEAR_BUTT)
     {
-        printk("[%s][LINE: %d] Invalid PHY bearer %d.\n",
+        pr_info("[%s][LINE: %d] Invalid PHY bearer %d.\n",
             __func__, __LINE__, (VOS_INT)enPhyBear);
         return VOS_ERR;
     }
@@ -697,7 +696,7 @@ VOS_UINT32 DMS_NLK_CfgClose(
     /* 检查承载号 */
     if (enBear >= DMS_NLK_PHY_BEAR_BUTT)
     {
-        printk("[%s][LINE: %d] Invalid PHY bearer %d.\n",
+        pr_info("[%s][LINE: %d] Invalid PHY bearer %d.\n",
             __func__, __LINE__, (VOS_INT)enBear);
         return VOS_ERR;
     }
@@ -990,7 +989,7 @@ VOS_INT __init DMS_NLK_Init(VOS_VOID)
     struct sock                        *pstSock      = VOS_NULL_PTR;
     DMS_NLK_ENTITY_STRU                *pstNlkEntity = VOS_NULL_PTR;
 
-    printk("DMS_NLK_Init,entry,%u",VOS_GetSlice());
+    pr_info("DMS_NLK_Init,entry,%u",VOS_GetSlice());
 
     /* 初始化 netlink 实体 */
     DMS_NLK_InitEntity();
@@ -1005,7 +1004,7 @@ VOS_INT __init DMS_NLK_Init(VOS_VOID)
 
     if (VOS_NULL_PTR == pstSock)
     {
-        printk(KERN_ERR "[%s][LINE: %d] Fail to create netlink socket.\n",
+        pr_err( "[%s][LINE: %d] Fail to create netlink socket.\n",
             __func__, __LINE__);
         DMS_DBG_NLK_CREATE_SOCK_FAIL_NUM(1);
         return -ENOMEM;
@@ -1015,7 +1014,7 @@ VOS_INT __init DMS_NLK_Init(VOS_VOID)
     pstNlkEntity = DMS_GET_NLK_ENTITY();
     pstNlkEntity->pstSock = pstSock;
 
-    printk("DMS_NLK_Init,exit,%u",VOS_GetSlice());
+    pr_info("DMS_NLK_Init,exit,%u",VOS_GetSlice());
 
     return 0;
 }
@@ -1030,7 +1029,8 @@ VOS_VOID __exit DMS_NLK_Exit(VOS_VOID)
 }
 
 
-VOS_INT __init DMS_InitGetSliceFile(VOS_VOID)
+VOS_INT DMS_InitGetSliceFile(VOS_VOID);
+VOS_INT DMS_InitGetSliceFile(VOS_VOID)
 {
     if (VOS_NULL_PTR == proc_create("getslice", DMS_VFILE_CRT_LEVEL, VOS_NULL_PTR, &g_stGetSliceOps))
     {
@@ -1096,7 +1096,8 @@ ssize_t DMS_ReadGetSliceFile(
 }
 
 
-VOS_INT __init DMS_InitModemStatusFile(VOS_VOID)
+VOS_INT DMS_InitModemStatusFile(VOS_VOID);
+VOS_INT DMS_InitModemStatusFile(VOS_VOID)
 {
     DMS_LOG_INFO("DMS_InitModemStatusFile,entry,%u \n",VOS_GetSlice());
 
@@ -1190,7 +1191,6 @@ VOS_VOID DMS_InitModemStatus(VOS_VOID)
 
 
 /* This function is called on driver initialization and exit */
-module_init(DMS_InitModemStatusFile);
 
 
 

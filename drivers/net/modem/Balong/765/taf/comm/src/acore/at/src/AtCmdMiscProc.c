@@ -2324,7 +2324,7 @@ VOS_UINT32 AT_HandleSimLockDataWriteExCmd(
     g_stATParseCmd.ucCmdOptType = AT_CMD_OPT_SET_PARA_CMD;
     gucAtCmdFmtType = AT_EXTEND_CMD_TYPE;
 
-    printk(KERN_ERR "\n AT_HandleSimLockDataWriteExCmd enter \n");
+    pr_err( "\n AT_HandleSimLockDataWriteExCmd enter \n");
 
     ulResult = AT_SetSimlockDataWriteExPara(&stSimlockWriteExPara, ucIndex, VOS_FALSE);
 
@@ -2335,7 +2335,7 @@ VOS_UINT32 AT_HandleSimLockDataWriteExCmd(
     {
         if (AT_OK == ulResult)
         {
-            printk(KERN_ERR "\n AT_HandleSimLockDataWriteExCmd return OK \n");
+            pr_err( "\n AT_HandleSimLockDataWriteExCmd return OK \n");
 
             usLength += (VOS_UINT16)At_sprintf(AT_CMD_MAX_LEN,
                                                (VOS_CHAR *)pgucAtSndCodeAddr,
@@ -2362,7 +2362,7 @@ VOS_UINT32 AT_RcvDrvAgentSimlockWriteExSetCnf(VOS_VOID *pMsg)
     VOS_UINT16                                  usLength;
     VOS_UINT8                                   ucIndex;
 
-    printk(KERN_ERR "\n AT_RcvDrvAgentSimlockWriteExSetCnf enter\n");
+    pr_err( "\n AT_RcvDrvAgentSimlockWriteExSetCnf enter\n");
 
     /* 初始化消息变量 */
     pRcvMsg         = (DRV_AGENT_MSG_STRU *)pMsg;
@@ -2425,7 +2425,7 @@ VOS_UINT32 AT_SimLockDataReadExPara(VOS_UINT8 ucIndex)
     DRV_AGENT_SIMLOCKDATAREADEX_READ_REQ_STRU stSimLockDataReadExReq;
     VOS_UINT32                                ulResult;
 
-    printk(KERN_ERR "\n AT_SimLockDataReadExPara enter\n");
+    pr_err( "\n AT_SimLockDataReadExPara enter\n");
 
     /* 局部变量初始化 */
     TAF_MEM_SET_S(&stSimLockDataReadExReq, sizeof(stSimLockDataReadExReq), 0x00, sizeof(stSimLockDataReadExReq));
@@ -2490,7 +2490,7 @@ VOS_UINT32 AT_RcvDrvAgentSimlockDataReadExReadCnf(VOS_VOID *pMsg)
     VOS_UINT16                                  usLength;
     VOS_UINT8                                   ucIndex;
 
-    printk(KERN_ERR "\n AT_RcvDrvAgentSimlockDataReadExReadCnf enter\n");
+    pr_err( "\n AT_RcvDrvAgentSimlockDataReadExReadCnf enter\n");
 
     /* 初始化消息变量 */
     usLength = 0;

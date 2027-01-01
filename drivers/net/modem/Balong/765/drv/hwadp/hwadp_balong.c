@@ -57,7 +57,7 @@
 #include <bsp_trace.h>
 #include <bsp_hwadp.h>
 
-#define hwadp_printf(fmt, ...) printk(fmt , ##__VA_ARGS__)
+#define hwadp_printf(fmt, ...) pr_info(fmt , ##__VA_ARGS__)
 
 extern void hwadp_register_gu_base(void * phy_base, void * virt_base, unsigned int size);
 
@@ -108,6 +108,7 @@ static void hwadp_dts_register_base_addr(void)
     }
 }
 
+int hwadp_init(void);
 int hwadp_init(void)
 {
 	int ret = MDRV_OK;
@@ -154,4 +155,3 @@ int hwadp_init(void)
     return ret;
 }
 
-subsys_initcall(hwadp_init);

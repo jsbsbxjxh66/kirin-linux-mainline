@@ -439,7 +439,8 @@ VOS_VOID RNIC_DeinitNetCard(
 }
 
 
-VOS_INT __init RNIC_InitNetCard(VOS_VOID)
+VOS_INT RNIC_InitNetCard(VOS_VOID);
+VOS_INT RNIC_InitNetCard(VOS_VOID)
 {
     struct net_device                  *pstDev      = VOS_NULL_PTR;
     RNIC_NETCARD_DEV_INFO_STRU         *pstPriv     = VOS_NULL_PTR;
@@ -447,7 +448,7 @@ VOS_INT __init RNIC_InitNetCard(VOS_VOID)
     VOS_INT                             lRegRst;
     VOS_UINT8                           ucIndex;
 
-    printk("RNIC_InitNetCard: entry, %u", VOS_GetSlice());
+    pr_info("RNIC_InitNetCard: entry, %u", VOS_GetSlice());
 
     for (ucIndex = 0 ; ucIndex < RNIC_NET_ID_MAX_NUM ; ucIndex++)
     {
@@ -516,7 +517,7 @@ VOS_INT __init RNIC_InitNetCard(VOS_VOID)
         netif_start_queue(pstDev);
     }
 
-    printk("RNIC_InitNetCard: eixt, %u", VOS_GetSlice());
+    pr_info("RNIC_InitNetCard: eixt, %u", VOS_GetSlice());
 
     return 0;
 }
@@ -619,9 +620,10 @@ ssize_t RNIC_WriteBindPidFile(
 }
 
 
-VOS_INT __init RNIC_InitBindProc(VOS_VOID)
+VOS_INT RNIC_InitBindProc(VOS_VOID);
+VOS_INT RNIC_InitBindProc(VOS_VOID)
 {
-    printk("RNIC_InitBindProc,entry,%u",VOS_GetSlice());
+    pr_info("RNIC_InitBindProc,entry,%u",VOS_GetSlice());
 
     if (VOS_NULL_PTR == proc_create("bind_pid", BIND_VFILE_CRT_LEVEL, VOS_NULL_PTR, &g_stBindPidOps))
     {
@@ -629,13 +631,11 @@ VOS_INT __init RNIC_InitBindProc(VOS_VOID)
         return -ENOMEM;
     }
 
-    printk("RNIC_InitBindProc,exit,%u",VOS_GetSlice());
+    pr_info("RNIC_InitBindProc,exit,%u",VOS_GetSlice());
 
     return 0;
 }
 
-module_init(RNIC_InitNetCard);
-module_init(RNIC_InitBindProc);
 
 
 

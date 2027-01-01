@@ -133,7 +133,7 @@ static void mdmcp_coresight_etb_store(u32 cpu)
     else{
         etb_buf = get_mdmcp_etb_buf(cpu);
         if(!etb_buf){
-            printk(KERN_ERR"get modem cp cpu%d dump buf failed!\n",cpu);
+            pr_err("get modem cp cpu%d dump buf failed!\n",cpu);
             return;
         }
         g_mdmcp_coresight[cpu].etb_buf = etb_buf;
@@ -142,14 +142,14 @@ static void mdmcp_coresight_etb_store(u32 cpu)
 
     if(*(u32*)etb_buf == CORESIGHT_MAGIC_NUM)
     {
-        printk(KERN_ERR"modem cp cpu%d etb data has store finished,no need to store again!\n",(int)cpu);
+        pr_err("modem cp cpu%d etb data has store finished,no need to store again!\n",(int)cpu);
         return;
     }
 
     /*该cpu是否已经热插拔*/
     if(*(u32*)etb_buf == CORESIGHT_HOTPLUG_MAGICNUM)
     {
-        printk(KERN_ERR"modem cp cpu%d has powerdown or hotplug,no need to store data!\n",(int)cpu);
+        pr_err("modem cp cpu%d has powerdown or hotplug,no need to store data!\n",(int)cpu);
         return;
     }
 
@@ -180,7 +180,7 @@ static void mdmcp_coresight_etb_store(u32 cpu)
     }
     if(i >= 10000)
     {
-        printk(KERN_ERR"ETF_STATUS register is not ready\n");
+        pr_err("ETF_STATUS register is not ready\n");
     }
     /* 等待TMCReady */
     for(i=0; i<10000; i++)
@@ -198,7 +198,7 @@ static void mdmcp_coresight_etb_store(u32 cpu)
     /* 超时判断 */
     if(i >= 10000)
     {
-        printk(KERN_ERR"save etb time out\n");
+        pr_err("save etb time out\n");
     }
 
     /* 导出etb数据 */
@@ -225,7 +225,7 @@ static void mdmcp_coresight_etb_store(u32 cpu)
     /* lock etb, 配置ETF_LOCK_ACCESS */
     writel(0x1, tmc_base + 0xFB0);
 
-    printk(KERN_ERR"%s store success 0x%pK!\n",g_mdmcp_coresight[cpu].tmc_name,tmc_base);
+    pr_err("%s store success 0x%pK!\n",g_mdmcp_coresight[cpu].tmc_name,tmc_base);
 }
 
 static int mdmcp_coresight_tmc_probe(struct device_node* dev_node)
@@ -237,7 +237,7 @@ static int mdmcp_coresight_tmc_probe(struct device_node* dev_node)
 
     ret = of_property_read_u32(dev_node,"cpu_index",&cpu_index);
     if(ret){
-        printk(KERN_ERR"read cpu_index failed,use default value! ret = %d\n",ret);
+        pr_err("read cpu_index failed,use default value! ret = %d\n",ret);
         cpu_index = 0;
     }
 
@@ -248,13 +248,13 @@ static int mdmcp_coresight_tmc_probe(struct device_node* dev_node)
         g_mdmcp_coresight[cpu_index].tmc_phy = phy_addr;
     }
     else
-        printk(KERN_ERR"cpu %d have init before,cpu index may be error!\n",cpu_index);
+        pr_err("cpu %d have init before,cpu index may be error!\n",cpu_index);
 
     g_mdmcp_coresight[cpu_index].etb_buf = get_mdmcp_etb_buf(cpu_index);
 
     ret = of_property_read_string(dev_node,"coresight-name",&(g_mdmcp_coresight[cpu_index].tmc_name));
     if(ret)
-        printk(KERN_ERR"read name failed! ret = %d\n",ret);
+        pr_err("read name failed! ret = %d\n",ret);
 
     return 0;
 }
@@ -293,21 +293,21 @@ static int mdmcp_cpudebug_probe(struct device_node* dev_node)
 
     ret = of_property_read_u32(dev_node,"cpu_index",&cpu_index);
     if(ret){
-        printk(KERN_ERR"mdmcp_cpudebug_probe,read cpu_index failed ret = %d\n",ret);
+        pr_err("mdmcp_cpudebug_probe,read cpu_index failed ret = %d\n",ret);
         return -1;
     }
     if(cpu_index >= CPU_NUMS){
-        printk(KERN_ERR"mdmcp_cpudebug_probe,cpu_index value error cpu_index = 0x%x\n",cpu_index);
+        pr_err("mdmcp_cpudebug_probe,cpu_index value error cpu_index = 0x%x\n",cpu_index);
         return -1;
     }
     ret = of_property_read_u32_index(dev_node, "reg", 1, &length);
     if(ret){
-        printk(KERN_ERR"mdmcp_cpudebug_probe,read register length failed ret = %d\n",ret);
+        pr_err("mdmcp_cpudebug_probe,read register length failed ret = %d\n",ret);
         return -1;
     }
     ret = of_property_read_u32_index(dev_node, "reg", 0, &phy_addr);
     if(ret){
-        printk(KERN_ERR"mdmcp_cpudebug_probe,read register base failed ret = %d\n",ret);
+        pr_err("mdmcp_cpudebug_probe,read register base failed ret = %d\n",ret);
         return -1;
     }
     if( length && phy_addr){
@@ -317,7 +317,7 @@ static int mdmcp_cpudebug_probe(struct device_node* dev_node)
         g_mdmcp_coresight[cpu_index].debug_length = length;
     }
     else{
-        printk(KERN_ERR"mdmcp_cpudebug_probe,lenght or phy addr error %d,0x%x\n",length,phy_addr);
+        pr_err("mdmcp_cpudebug_probe,lenght or phy addr error %d,0x%x\n",length,phy_addr);
         return -1;
     }
     return 0;
@@ -346,13 +346,13 @@ int mdmcp_coresight_init(void)
     node = of_find_compatible_node(NULL, NULL, coresight_match[0].compatible);
     if(!node)
     {
-        printk(KERN_ERR"can not find %s node!\n",coresight_match[0].compatible);
+        pr_err("can not find %s node!\n",coresight_match[0].compatible);
         return -1;
     }
     /* of_find_compatible_node() ignores status; honour a disabled node. */
     if(!of_device_is_available(node))
     {
-        printk(KERN_ERR"%s node disabled, skip\n",coresight_match[0].compatible);
+        pr_err("%s node disabled, skip\n",coresight_match[0].compatible);
         return 0;
     }
     for_each_child_of_node(node, child)
@@ -369,16 +369,15 @@ int mdmcp_coresight_init(void)
     }
     else
     {
-        printk(KERN_ERR"can not find %s node!\n",coresight_match[1].compatible);
+        pr_err("can not find %s node!\n",coresight_match[1].compatible);
     }
 
-    printk(KERN_ERR"mdmcp_coresight_init ok\n");
+    pr_err("mdmcp_coresight_init ok\n");
 
     return 0;
 
 }
 /*lint --e{528}*/
-late_initcall(mdmcp_coresight_init);/*lint !e528*/
 
 
 int bsp_coresight_stop_cp(void)
@@ -390,12 +389,12 @@ int bsp_coresight_stop_cp(void)
 
     if(bsp_nvm_read(NV_ID_DRV_CORESIGHT, (u8 *)&cs_cfg, (u32)sizeof(DRV_CORESIGHT_CFG_STRU)))
     {
-        printk(KERN_ERR"read nv %d fail\n", NV_ID_DRV_CORESIGHT);
+        pr_err("read nv %d fail\n", NV_ID_DRV_CORESIGHT);
         return -1;
     }
     if(!cs_cfg.cp_enable)
     {
-        printk(KERN_ERR"modem cp trace not enable\n");
+        pr_err("modem cp trace not enable\n");
         return 0;
     }
 
@@ -420,12 +419,12 @@ void bsp_coresight_save_cp_etb(char* dir_name)
 
     if(bsp_nvm_read(NV_ID_DRV_CORESIGHT, (u8 *)&cs_cfg, (u32)sizeof(DRV_CORESIGHT_CFG_STRU)))
     {
-        printk(KERN_ERR"read nv %d fail\n", NV_ID_DRV_CORESIGHT);
+        pr_err("read nv %d fail\n", NV_ID_DRV_CORESIGHT);
         return;
     }
     if(!cs_cfg.cp_store)
     {
-        printk(KERN_ERR"modem cp trace not enable store\n");
+        pr_err("modem cp trace not enable store\n");
         return;
     }
 
@@ -448,12 +447,12 @@ void bsp_coresight_save_cp_etb(char* dir_name)
 
         ret = bsp_write((u32)fd,data,(u32)DUMP_CP_UTRACE_SIZE);
         if(ret != DUMP_CP_UTRACE_SIZE){
-            printk(KERN_ERR"write modem cp cpu%d etb data error,ret = 0x%x\n",cpu,ret);
+            pr_err("write modem cp cpu%d etb data error,ret = 0x%x\n",cpu,ret);
         }
         ret = bsp_close((u32)fd);
         if(ret)
-            printk(KERN_ERR"close file error ,ret = 0x%x\n",ret);
-        printk(KERN_ERR" %s save success!\n",file_name);
+            pr_err("close file error ,ret = 0x%x\n",ret);
+        pr_err(" %s save success!\n",file_name);
     }
     return;
 }

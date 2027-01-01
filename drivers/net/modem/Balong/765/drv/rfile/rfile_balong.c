@@ -124,7 +124,7 @@ do{ \
         snprintf_s(rfile_pm,257,256,"op %d,path %s.\n",op,path);\
         bsp_pm_log(PM_OM_ARFILE, strlen(rfile_pm),rfile_pm);\
         g_stRfileMain.lpmstate = 0; \
-        printk("[C SR] rfile op %d, path %s.\n", op, path); \
+        pr_info("[C SR] rfile op %d, path %s.\n", op, path); \
     } \
 }while(0);
 
@@ -136,7 +136,7 @@ do{ \
         snprintf_s(rfile_pm,257,256,"op %d,path %s.\n",op,rfile_getdirpath((s32)fd));\
         bsp_pm_log(PM_OM_ARFILE, strlen(rfile_pm),rfile_pm);\
         g_stRfileMain.lpmstate = 0; \
-        printk("[C SR] rfile op %d, path %s.\n", op, rfile_getdirpath((s32)fd)); \
+        pr_info("[C SR] rfile op %d, path %s.\n", op, rfile_getdirpath((s32)fd)); \
     } \
 }while(0);
 
@@ -148,7 +148,7 @@ do{ \
         snprintf_s(rfile_pm,257,256,"op %d,path %s.\n",op,rfile_getfilepath((s32)fd));\
         bsp_pm_log(PM_OM_ARFILE, strlen(rfile_pm),rfile_pm);\
         g_stRfileMain.lpmstate = 0; \
-        printk("[C SR] rfile op %d, path %s.\n", op, rfile_getfilepath((s32)fd)); \
+        pr_info("[C SR] rfile op %d, path %s.\n", op, rfile_getfilepath((s32)fd)); \
     } \
 }while(0);
 
@@ -1600,7 +1600,7 @@ s32 rfile_TaskProc(void* obj)
         __pm_stay_awake(g_stRfileMain.wake_lock);
         if(g_stRfileMain.pmState == EN_RFILE_SLEEP_STATE)
         {
-            printk(KERN_ERR"%s cur state in sleeping,wait for resume end!\n",__func__);
+            pr_err("%s cur state in sleeping,wait for resume end!\n",__func__);
             continue;
         }
 
@@ -1685,11 +1685,8 @@ s32 bsp_rfile_init(void)
         return BSP_ERROR;
     }
 
-    if (BSP_OK != sched_setscheduler(g_stRfileMain.taskid, SCHED_FIFO, &sch_para))
-    {
-        bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_RFILE, "[rfile]: <%s> sched_setscheduler failed.\n", __FUNCTION__);
-        return BSP_ERROR;
-    }
+    sched_set_fifo(g_stRfileMain.taskid);
+    (void)sch_para;
 
     INIT_LIST_HEAD(&g_stRfileMain.fplist);
     INIT_LIST_HEAD(&g_stRfileMain.dplist);
@@ -1775,7 +1772,7 @@ static int  modem_rfile_probe(struct platform_device *dev)
 
 static void  modem_rfile_shutdown(struct platform_device *dev)
 {
-    printk(KERN_ERR"%s shutdown start %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%\n",__func__);
+    pr_err("%s shutdown start %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%\n",__func__);
 
     g_stRfileMain.eInitFlag = EN_RFILE_INIT_INVALID;
 }
@@ -1785,11 +1782,11 @@ static s32 modem_rfile_suspend(struct device *dev)
     dev_info(dev,"%s:+\n",__func__);
     if(g_stRfileMain.opState != EN_RFILE_IDLE)
     {
-        printk(KERN_ERR" %s modem rfile is in doing!\n",__func__);
+        pr_err(" %s modem rfile is in doing!\n",__func__);
         return -1;
     }
     g_stRfileMain.pmState = EN_RFILE_SLEEP_STATE;
-    printk(KERN_ERR"modem rfile enter suspend! %d times \n",++count);
+    pr_err("modem rfile enter suspend! %d times \n",++count);
     dev_info(dev,"%s:-\n",__func__);
     return 0;
 }
@@ -1800,10 +1797,10 @@ static s32 modem_rfile_resume(struct device *dev)
     g_stRfileMain.pmState = EN_RFILE_WAKEUP_STATE;
     if(g_stRfileMain.opState == EN_RFILE_DOING)
     {
-        printk(KERN_ERR"%s need to enter task proc!\n",__func__);
+        pr_err("%s need to enter task proc!\n",__func__);
         osl_sem_up(&g_stRfileMain.semTask);
     }
-    printk(KERN_ERR"modem rfile enter resume! %d times \n",++count);
+    pr_err("modem rfile enter resume! %d times \n",++count);
     dev_info(dev,"%s:-\n",__func__);
     return 0;
 }
@@ -1841,14 +1838,14 @@ int modem_rfile_init(void)
     ret = platform_device_register(&modem_rfile_device);
     if(ret)
     {
-        printk(KERN_ERR"platform_device_register modem_rfile_device fail !\n");
+        pr_err("platform_device_register modem_rfile_device fail !\n");
         return -1;
     }
 
     ret = platform_driver_register(&modem_rfile_drv);
     if(ret)
     {
-        printk(KERN_ERR"platform_device_register modem_rfile_drv fail !\n");
+        pr_err("platform_device_register modem_rfile_drv fail !\n");
         platform_device_unregister(&modem_rfile_device);
         return -1;
     }

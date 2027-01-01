@@ -93,4 +93,4 @@ int vsnprintf_s(char *strDest, size_t destMax, size_t count, const char *format,
 	return retvalue;
 }
 
-
+EXPORT_SYMBOL(vsnprintf_s);

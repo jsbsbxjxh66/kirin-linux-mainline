@@ -18,6 +18,8 @@
 #include <linux/types.h>
 #include <linux/err.h>
 #include <linux/bootdevice.h>
+#include <linux/blkdev.h>
+#include <linux/device.h>
 #include <asm/uaccess.h>
 #include <linux/hisi/partition.h>
 #include <linux/hisi/kirin_partition.h>
@@ -51,6 +53,47 @@ static char *ptn_strncpy(char *dest, const char *src, size_t count)
 extern int ufs_set_boot_partition_type(int boot_partition_type);
 extern int mmc_set_boot_partition_type(int boot_partition_type);
 #endif
+
+/*
+ * Mainline boots from initramfs: devtmpfs nodes exist (/dev/sddNN) but the
+ * Android devtmpfs by-name symlinks are created by userspace ueventd and do
+ * not exist.  Resolve a partition name through the UFS/eMMC GPT label
+ * (bd_meta_info->volname), the same way drivers/mtd/hisi_nve.c resolves the
+ * "nvme" partition, and hand callers a real device path.
+ */
+static int ptn_devname_by_label(const char *label, char *out, size_t out_len)
+{
+	struct class_dev_iter iter;
+	struct device *dev;
+	int ret = -ENODEV;
+
+	class_dev_iter_init(&iter, &block_class, NULL, &part_type);
+	while ((dev = class_dev_iter_next(&iter))) {
+		struct block_device *bdev = dev_to_bdev(dev);
+
+		if (bdev->bd_meta_info &&
+		    !strcmp(bdev->bd_meta_info->volname, label)) {
+			strscpy(out, dev_name(dev), out_len);
+			ret = 0;
+			break;
+		}
+	}
+	class_dev_iter_exit(&iter);
+
+	return ret;
+}
+
+static int ptn_path_by_label(const char *label, char *pblkname)
+{
+	char devname[64];
+
+	if (ptn_devname_by_label(label, devname, sizeof(devname)))
+		return -ENODEV;
+
+	ptn_strncpy(pblkname, "/dev/", 6);
+	ptn_strncpy(pblkname + 5, devname, strlen(devname) + 1);
+	return 0;
+}
 
 int get_cunrrent_total_ptn_num(void)
 {
@@ -136,6 +179,8 @@ int flash_find_ptn(const char* str, char* pblkname)
 	current_ptn_num = get_cunrrent_total_ptn_num();
 	for(n = 0; n < current_ptn_num; n++) {
 		if(!strcmp((current_partition_table + n)->name, str)) {/*[false alarm]:current_partition_table!=NULL*/
+			if (!ptn_path_by_label(str, pblkname))
+				return 0;
 			ptn_strncpy(pblkname, device_path, strlen(device_path));/* unsafe_function_ignore: strncpy */
 			ptn_strncpy(pblkname + strlen(device_path), str, strlen(str)+1);/* unsafe_function_ignore: strncpy */
 			return 0;
@@ -164,6 +209,9 @@ int flash_find_ptn(const char* str, char* pblkname)
 	current_ptn_num = get_cunrrent_total_ptn_num();
 	for(n = 0; n < current_ptn_num; n++) {
 		if(!strcmp((current_partition_table + n)->name, partition_name_tmp)) {/*[false alarm]:current_partition_table!=NULL*/
+			if (!ptn_path_by_label(partition_name_tmp, pblkname) ||
+			    !ptn_path_by_label(str, pblkname))
+				return 0;
 			ptn_strncpy(pblkname, device_path, strlen(device_path));/* unsafe_function_ignore: strncpy */
 			ptn_strncpy(pblkname + strlen(device_path), partition_name_tmp, strlen(partition_name_tmp)+1);/* unsafe_function_ignore: strncpy */
 			return 0;
@@ -175,6 +223,9 @@ int flash_find_ptn(const char* str, char* pblkname)
 
 	for(n = 0; n < current_ptn_num; n++) {
 		if(!strcmp((current_partition_table + n)->name, partition_name_tmp)) {/*[false alarm]:current_partition_table!=NULL*/
+			if (!ptn_path_by_label(partition_name_tmp, pblkname) ||
+			    !ptn_path_by_label(str, pblkname))
+				return 0;
 			ptn_strncpy(pblkname, device_path, strlen(device_path));/* unsafe_function_ignore: strncpy */
 			ptn_strncpy(pblkname + strlen(device_path), str, strlen(str)+1);/* unsafe_function_ignore: strncpy */
 			return 0;

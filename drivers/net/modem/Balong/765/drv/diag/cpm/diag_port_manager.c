@@ -205,6 +205,7 @@ void CPM_DisconnectPorts(CPM_PHY_PORT_ENUM_UINT32 enPhyPort, CPM_LOGIC_PORT_ENUM
  输出参数  : 无
  返 回 值  : BSP_OK:成功，其他为失败
 *****************************************************************************/
+int CPM_PortAssociateInit(void);
 int CPM_PortAssociateInit(void)
 {
     u32                          i;
@@ -264,7 +265,6 @@ int CPM_PortAssociateInit(void)
     return BSP_OK;
 }
 
-module_init(CPM_PortAssociateInit);
 
 /*****************************************************************************
  函 数 名  : CPM_ComSend
@@ -410,7 +410,7 @@ void CPM_Show(void)
     for(enPhyPort=0; enPhyPort<(CPM_PORT_BUTT - CPM_IND_PORT); enPhyPort++)
     {
         /* 为打印出函数名称，使用printk */
-        (void)printk("The Phy %d Port's Rec Func is %pS.\n \
+        (void)pr_info("The Phy %d Port's Rec Func is %pS.\n \
                 Send Func is %pS.\n", \
                         enPhyPort, \
                         g_astCPMPhyPortCfg[enPhyPort].pRcvFunc, \
@@ -420,7 +420,7 @@ void CPM_Show(void)
     for(enLogicPort=0; enLogicPort<CPM_COMM_BUTT; enLogicPort++)
     {
         /* 为打印出函数名称，使用printk */
-        (void)printk("The Logic %d Port's Rec Func is %pS.\n \
+        (void)pr_info("The Logic %d Port's Rec Func is %pS.\n \
                   Send Func is %pS.\n", \
                         enLogicPort, \
                         g_astCPMLogicPortCfg[enLogicPort].pRcvFunc, \

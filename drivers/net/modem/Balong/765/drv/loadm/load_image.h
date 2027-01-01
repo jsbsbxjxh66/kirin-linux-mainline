@@ -59,8 +59,8 @@ extern "C"
 #include <teek_client_id.h>
 
 
-#define sec_print_err(fmt, ...)   (printk(KERN_ERR "[sec]: <%s> "fmt, __FUNCTION__, ##__VA_ARGS__))
-#define sec_print_info(fmt, ...)   (printk(KERN_INFO "[sec]: <%s> "fmt, __FUNCTION__, ##__VA_ARGS__))
+#define sec_print_err(fmt, ...)   (pr_err("%s: " fmt, __FUNCTION__, ##__VA_ARGS__))
+#define sec_print_info(fmt, ...)   (pr_info("%s: " fmt, __FUNCTION__, ##__VA_ARGS__))
 
 #define SEC_OK      			(0)
 #define SEC_ERROR  				(-1)

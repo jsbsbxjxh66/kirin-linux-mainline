@@ -82,14 +82,14 @@ VOS_INT RNIC_CCpuResetCallback(
     /* 复位前 */
     if (MDRV_RESET_CB_BEFORE == enParam)
     {
-        printk("\n RNIC_CCpuResetCallback before reset enter, %u \n", VOS_GetSlice());
+        pr_info("\n RNIC_CCpuResetCallback before reset enter, %u \n", VOS_GetSlice());
 
         /* 构造消息 */
         pstMsg = (RNIC_CCPU_RESET_IND_STRU*)PS_ALLOC_MSG_WITH_HEADER_LEN(ACPU_PID_RNIC,
                                                                     sizeof(RNIC_CCPU_RESET_IND_STRU));
         if (VOS_NULL_PTR == pstMsg)
         {
-            printk("\n RNIC_CCpuResetCallback before reset alloc msg fail, %u \n", VOS_GetSlice());
+            pr_info("\n RNIC_CCpuResetCallback before reset alloc msg fail, %u \n", VOS_GetSlice());
             return VOS_ERROR;
         }
 
@@ -100,14 +100,14 @@ VOS_INT RNIC_CCpuResetCallback(
         /* 发消息 */
         if (VOS_OK != PS_SEND_MSG(ACPU_PID_RNIC, pstMsg))
         {
-            printk("\n RNIC_CCpuResetCallback before reset send msg fail, %u \n", VOS_GetSlice());
+            pr_info("\n RNIC_CCpuResetCallback before reset send msg fail, %u \n", VOS_GetSlice());
             return VOS_ERROR;
         }
 
         /* 等待回复信号量初始为锁状态，等待消息处理完后信号量解锁。 */
         if (VOS_OK != VOS_SmP(RNIC_GetResetSem(), RNIC_RESET_TIMEOUT_LEN))
         {
-            printk("\n RNIC_CCpuResetCallback before reset Vos_SmP fail, %u \n", VOS_GetSlice());
+            pr_info("\n RNIC_CCpuResetCallback before reset Vos_SmP fail, %u \n", VOS_GetSlice());
             RNIC_DBG_LOCK_BINARY_SEM_FAIL_NUM(1);
 
             return VOS_ERROR;

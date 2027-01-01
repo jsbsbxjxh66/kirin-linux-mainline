@@ -1924,7 +1924,7 @@ VOS_UINT32 AT_RcvAtMmaUsimStatusInd(VOS_VOID *pMsg)
 
     if (enModemId >= MODEM_ID_BUTT)
     {
-        printk(KERN_ERR "\n AT_RcvAtMmaUsimStatusInd: enModemId :%d , ulSenderPid :%d\n", enModemId, pstAtMmaUsimStatusIndMsg->ulSenderPid);
+        pr_err( "\n AT_RcvAtMmaUsimStatusInd: enModemId :%d , ulSenderPid :%d\n", enModemId, pstAtMmaUsimStatusIndMsg->ulSenderPid);
 
         return VOS_ERR;
     }
@@ -1938,7 +1938,7 @@ VOS_UINT32 AT_RcvAtMmaUsimStatusInd(VOS_VOID *pMsg)
     pstUsimInfoCtx->ucIMSILen        = pstAtMmaUsimStatusIndMsg->ucIMSILen;
     TAF_MEM_CPY_S(pstUsimInfoCtx->aucIMSI, sizeof(pstUsimInfoCtx->aucIMSI), pstAtMmaUsimStatusIndMsg->aucIMSI, NAS_MAX_IMSI_LENGTH);
 
-    printk(KERN_ERR "\nAT_RcvAtMmaUsimStatusInd: CardType: %d , CardStatus: %d , ulSenderPid: %d\n",
+    pr_err( "\nAT_RcvAtMmaUsimStatusInd: CardType: %d , CardStatus: %d , ulSenderPid: %d\n",
            pstAtMmaUsimStatusIndMsg->enCardType, pstAtMmaUsimStatusIndMsg->enCardStatus, pstAtMmaUsimStatusIndMsg->ulSenderPid);
 
     return VOS_OK;
@@ -6834,7 +6834,7 @@ VOS_UINT32 AT_RcvDrvAgentHukSetCnf(VOS_VOID *pMsg)
     VOS_UINT8                               ucIndex;
     VOS_UINT32                              ulResult;
 
-    printk(KERN_ERR "\n AT_RcvDrvAgentHukSetCnf enter\n");
+    pr_err( "\n AT_RcvDrvAgentHukSetCnf enter\n");
 
     /* 初始化 */
     pRcvMsg         = (DRV_AGENT_MSG_STRU *)pMsg;
@@ -6891,7 +6891,7 @@ VOS_UINT32 AT_RcvDrvAgentFacAuthPubkeySetCnf(VOS_VOID *pMsg)
     VOS_UINT8                               ucIndex;
     VOS_UINT32                              ulResult;
 
-    printk(KERN_ERR "\n AT_RcvDrvAgentFacAuthPubkeySetCnf enter \n");
+    pr_err( "\n AT_RcvDrvAgentFacAuthPubkeySetCnf enter \n");
 
     /* 初始化 */
     pRcvMsg         = (DRV_AGENT_MSG_STRU *)pMsg;
@@ -6950,7 +6950,7 @@ VOS_UINT32 AT_RcvDrvAgentIdentifyStartSetCnf(VOS_VOID *pMsg)
     VOS_UINT16                              usLength;
     VOS_UINT32                              i;
 
-    printk(KERN_ERR "\n AT_RcvDrvAgentIdentifyStartSetCnf enter\n");
+    pr_err( "\n AT_RcvDrvAgentIdentifyStartSetCnf enter\n");
 
     /* 初始化 */
     pRcvMsg         = (DRV_AGENT_MSG_STRU *)pMsg;
@@ -7020,7 +7020,7 @@ VOS_UINT32 AT_RcvDrvAgentIdentifyEndSetCnf(VOS_VOID *pMsg)
     VOS_UINT8                               ucIndex;
     VOS_UINT32                              ulResult;
 
-    printk(KERN_ERR "\n AT_RcvDrvAgentIdentifyEndSetCnf enter \n");
+    pr_err( "\n AT_RcvDrvAgentIdentifyEndSetCnf enter \n");
 
     /* 初始化消息变量 */
     pRcvMsg         = (DRV_AGENT_MSG_STRU *)pMsg;
@@ -7075,7 +7075,7 @@ VOS_UINT32 AT_RcvDrvAgentSimlockDataWriteSetCnf(VOS_VOID *pMsg)
     VOS_UINT8                                   ucIndex;
     VOS_UINT32                                  ulResult;
 
-    printk(KERN_ERR "\n AT_RcvDrvAgentSimlockDataWriteSetCnf enter\n");
+    pr_err( "\n AT_RcvDrvAgentSimlockDataWriteSetCnf enter\n");
 
     /* 初始化消息变量 */
     pRcvMsg         = (DRV_AGENT_MSG_STRU *)pMsg;
@@ -7446,7 +7446,7 @@ VOS_UINT32 AT_RcvDrvAgentPhoneSimlockInfoQryCnf(VOS_VOID *pMsg)
     ucIndex         = AT_BROADCAST_CLIENT_INDEX_MODEM_0;
     usLength        = 0;
 
-    printk(KERN_ERR "\n AT_RcvDrvAgentPhoneSimlockInfoQryCnf enter\n");
+    pr_err( "\n AT_RcvDrvAgentPhoneSimlockInfoQryCnf enter\n");
 
     /* 通过ClientId获取ucIndex */
     if ( AT_FAILURE == At_ClientIdToUserId(pstEvent->stAtAppCtrl.usClientId,&ucIndex) )
@@ -7612,7 +7612,7 @@ VOS_UINT32 AT_RcvDrvAgentSimlockDataReadQryCnf(VOS_VOID *pMsg)
     VOS_UINT16                                  usLength;
 
 
-    printk(KERN_ERR "\n AT_RcvDrvAgentSimlockDataReadQryCnf enter\n");
+    pr_err( "\n AT_RcvDrvAgentSimlockDataReadQryCnf enter\n");
 
 
     /* 初始化消息变量 */
@@ -7693,7 +7693,7 @@ VOS_UINT32 AT_RcvDrvAgentPhonePhynumSetCnf(VOS_VOID *pMsg)
     pRcvMsg         = (DRV_AGENT_MSG_STRU *)pMsg;
     pstEvent        = (DRV_AGENT_PHONEPHYNUM_SET_CNF_STRU *)pRcvMsg->aucContent;
 
-    printk(KERN_ERR "\n AT_RcvDrvAgentPhonePhynumSetCnf enter \n");
+    pr_err( "\n AT_RcvDrvAgentPhonePhynumSetCnf enter \n");
 
     /* 通过ClientId获取ucIndex */
     if ( AT_FAILURE == At_ClientIdToUserId(pstEvent->stAtAppCtrl.usClientId,&ucIndex) )
@@ -7746,7 +7746,7 @@ VOS_UINT32 AT_RcvDrvAgentPhonePhynumQryCnf(VOS_VOID *pMsg)
     VOS_UINT16                          usLength;
     VOS_UINT32                          i;
 
-    printk(KERN_ERR "\n AT_RcvDrvAgentPhonePhynumQryCnf enter \n");
+    pr_err( "\n AT_RcvDrvAgentPhonePhynumQryCnf enter \n");
 
     /* 初始化消息变量 */
     pRcvMsg         = (DRV_AGENT_MSG_STRU *)pMsg;
@@ -10733,7 +10733,7 @@ VOS_UINT32 AT_RcvCcpuResetStartInd(
     VOS_VOID                           *pstMsg
 )
 {
-    printk(KERN_ERR "\n AT_RcvCcpuResetStartInd enter %u \n", VOS_GetSlice());
+    pr_err( "\n AT_RcvCcpuResetStartInd enter %u \n", VOS_GetSlice());
     /* 上报^RESET:0命令 */
     AT_ReportResetCmd(AT_RESET_REPORT_CAUSE_CCPU_START);
 
@@ -10743,12 +10743,12 @@ VOS_UINT32 AT_RcvCcpuResetStartInd(
     /* 初始化上下文信息 */
     AT_InitCtx();
 
-    printk(KERN_ERR "\n AT_RcvCcpuResetStartInd nv write begin %u \n", VOS_GetSlice());
+    pr_err( "\n AT_RcvCcpuResetStartInd nv write begin %u \n", VOS_GetSlice());
 
     /* 将C核单独复位的标记写进NV中 */
     AT_WriteCcpuResetRecordNvim(VOS_TRUE);
 
-    printk(KERN_ERR "\n AT_RcvCcpuResetStartInd nv write end %u \n", VOS_GetSlice());
+    pr_err( "\n AT_RcvCcpuResetStartInd nv write end %u \n", VOS_GetSlice());
 
     /* 读取NV项 */
     AT_ReadNV();
@@ -10759,7 +10759,7 @@ VOS_UINT32 AT_RcvCcpuResetStartInd(
     /* STK初始化 */
     AT_InitStk();
 
-        printk(KERN_ERR "\n AT_RcvCcpuResetStartInd nv read end %u \n", VOS_GetSlice());
+        pr_err( "\n AT_RcvCcpuResetStartInd nv read end %u \n", VOS_GetSlice());
 
     /* AT模块参数的初始化 */
     AT_InitPara();
@@ -10774,12 +10774,12 @@ VOS_UINT32 AT_RcvCcpuResetStartInd(
     /* 重置其他散落的全局变量 */
     AT_ResetOtherCtx();
 
-    printk(KERN_ERR "\n AT_RcvCcpuResetStartInd set modem state %u \n", VOS_GetSlice());
+    pr_err( "\n AT_RcvCcpuResetStartInd set modem state %u \n", VOS_GetSlice());
 
     /* C核单独复位后设置设备节点，当前未启动 */
     mdrv_set_modem_state(PS_FALSE);
 
-    printk(KERN_ERR "\n AT_RcvCcpuResetStartInd leave %u \n", VOS_GetSlice());
+    pr_err( "\n AT_RcvCcpuResetStartInd leave %u \n", VOS_GetSlice());
 
     /* 释放信号量，使得调用API任务继续运行 */
     VOS_SmV(AT_GetResetSem());
@@ -10791,7 +10791,7 @@ VOS_UINT32 AT_RcvCcpuResetEndInd(
     VOS_VOID                           *pstMsg
 )
 {
-    printk(KERN_ERR "\n AT_RcvCcpuResetEndInd enter %u \n", VOS_GetSlice());
+    pr_err( "\n AT_RcvCcpuResetEndInd enter %u \n", VOS_GetSlice());
 
     /* 设置复位完成的标志 */
     AT_SetResetFlag(VOS_FALSE);
@@ -10801,7 +10801,7 @@ VOS_UINT32 AT_RcvCcpuResetEndInd(
 
     AT_WriteCcpuResetRecordNvim(VOS_FALSE);
 
-    printk(KERN_ERR "\n AT_RcvCcpuResetEndInd leave %u \n", VOS_GetSlice());
+    pr_err( "\n AT_RcvCcpuResetEndInd leave %u \n", VOS_GetSlice());
 
     return VOS_OK;
 }
@@ -10810,7 +10810,7 @@ VOS_UINT32 AT_RcvHifiResetStartInd(
     VOS_VOID                           *pstMsg
 )
 {
-    printk(KERN_ERR "\n AT_RcvHifiResetStartInd %u \n", VOS_GetSlice());
+    pr_err( "\n AT_RcvHifiResetStartInd %u \n", VOS_GetSlice());
 
     /* 上报^RESET:2命令 */
     AT_ReportResetCmd(AT_RESET_REPORT_CAUSE_HIFI_START);
@@ -10831,7 +10831,7 @@ VOS_UINT32 AT_RcvHifiResetEndInd(
     VOS_VOID                           *pstMsg
 )
 {
-    printk(KERN_ERR "\n AT_RcvHifiResetEndInd %u \n", VOS_GetSlice());
+    pr_err( "\n AT_RcvHifiResetEndInd %u \n", VOS_GetSlice());
 
     /* 上报^RESET:3命令 */
     AT_ReportResetCmd(AT_RESET_REPORT_CAUSE_HIFI_END);

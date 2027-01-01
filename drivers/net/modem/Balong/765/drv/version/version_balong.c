@@ -106,6 +106,7 @@ static __inline__ int bsp_version_productinfo_init(void)
 *
 * 返回值    : 无
 *****************************************************************************/
+int bsp_version_acore_init(void);
 int bsp_version_acore_init(void)
 {
     int ret = VER_ERROR;
@@ -351,7 +352,6 @@ int bsp_version_debug(void)
 }
 /*lint -restore*/
 /*注意:需在nv模块初始化之后*/
-module_init(bsp_version_acore_init);
 
 EXPORT_SYMBOL_GPL(huawei_product_info);
 EXPORT_SYMBOL_GPL(bsp_version_acore_init);

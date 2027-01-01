@@ -476,7 +476,7 @@ VOS_UINT32 atCerssiInfoCnfProc(VOS_VOID *pMsgBlock)
     /* coverity[example_checked] */
     if (AT_FAILURE == At_ClientIdToUserId(pCerssi->usClientId,&ucIndex))
     {
-       printk("atCerssiInfoCnfProc:WARNING:AT INDEX NOT FOUND!");
+       pr_info("atCerssiInfoCnfProc:WARNING:AT INDEX NOT FOUND!");
 
        return VOS_ERR;
     }

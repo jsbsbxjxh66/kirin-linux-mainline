@@ -8,6 +8,8 @@
  * published by the Free Software Foundation.
  */
 
+#define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
+
 #include <linux/spinlock.h>
 #include <linux/list.h>
 #include <linux/slab.h>
@@ -161,8 +163,8 @@ int rdr_wait_partition(char *path, int timeouts)
 			current->__state = TASK_INTERRUPTIBLE;
 			(void)schedule_timeout(HZ / 10);	/*wait for 1/10 second */
 			if (timeouts-- < 0) {
-				BB_PRINT_ERR("%d:rdr:wait partiton[%s] fail. use [%d]'s . skip!\n",
-				     __LINE__, path, timeo);
+				BB_PRINT_ERR("rdr: partition %s not ready after %d ms, skipping\n",
+				     path, timeo * 100);
 				return -1;
 			}
 		}
@@ -171,8 +173,8 @@ int rdr_wait_partition(char *path, int timeouts)
 			current->__state = TASK_INTERRUPTIBLE;
 			(void)schedule_timeout(HZ / 10);	/*wait for 1/10 second */
 			if (timeouts-- < 0) {
-				BB_PRINT_ERR("%d:rdr:wait partiton[%s] fail. use [%d]'s . skip!\n",
-				     __LINE__, path, timeo);
+				BB_PRINT_ERR("rdr: partition %s not ready after %d ms, skipping\n",
+				     path, timeo * 100);
 				return -1;
 			}
 		}

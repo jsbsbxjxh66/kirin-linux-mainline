@@ -733,3 +733,5 @@ fs_initcall_sync(load_image_init);
 MODULE_DESCRIPTION("Hisilicon Load image driver");
 MODULE_VERSION("1.0");
 MODULE_LICENSE("GPL");
+
+EXPORT_SYMBOL_GPL(bsp_reset_core_notify);

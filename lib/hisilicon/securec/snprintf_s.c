@@ -58,4 +58,4 @@ int snprintf_s(char *strDest, size_t destMax, size_t count, const char *format, 
 	return ret;
 }
 
-
+EXPORT_SYMBOL(snprintf_s);

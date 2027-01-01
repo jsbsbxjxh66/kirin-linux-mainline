@@ -78,7 +78,7 @@ int bsp_printlog_cfg(u32 enable,u32 level)
 {
     if(level>7)
     {
-       printk(KERN_ERR"printlog level err %d\n",level);
+       pr_err("printlog level err %d\n",level);
        return BSP_ERROR;
     }
     g_printlog_level=level;
@@ -92,7 +92,7 @@ int bsp_printlog_cfg(u32 enable,u32 level)
         g_printlog_enable=false;
     }
 
-    printk(KERN_ERR"printlog switch:%d,level:%d\n",g_printlog_enable,g_printlog_level);
+    pr_err("printlog switch:%d,level:%d\n",g_printlog_enable,g_printlog_level);
     return BSP_OK;
 }
 

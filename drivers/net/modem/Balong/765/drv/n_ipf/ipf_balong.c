@@ -52,6 +52,7 @@
 #include <linux/interrupt.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/ioport.h>
 #include <linux/platform_device.h>
 #include <linux/of_platform.h>
 #include <linux/clk.h>
@@ -110,38 +111,60 @@ static void ipf_get_version(void)
 	}
 }
 
+#define IPF_MEMBLOCK_SHOW_MAX	8
+
+struct ipf_mem_range {
+	phys_addr_t start;
+	phys_addr_t end;	/* exclusive */
+	unsigned int count;
+	unsigned long *show;
+};
+
+static int ipf_mem_range_cb(struct resource *res, void *arg)
+{
+	struct ipf_mem_range *r = arg;
+
+	if (r->start > res->start)
+		r->start = res->start;
+	if (r->end < res->end + 1)
+		r->end = res->end + 1;
+	if (r->show && r->count < IPF_MEMBLOCK_SHOW_MAX)
+		*(r->show + r->count + 1) = (unsigned int)res->start;
+	r->count++;
+	return 0;
+}
+
 static int ipf_get_limit_addr(void)
 {
-    struct memblock_type *type;
+	struct ipf_mem_range range = {
+		.start = (phys_addr_t)-1,
+		.end = 0,
+		.count = 0,
+		.show = g_ipf_ctx.memblock_show,
+	};
 	phys_addr_t mem_start;
 	phys_addr_t mem_end;
-    unsigned int i;
 
-	type = &memblock.memory;
-	if(0 == type->cnt){
+	/* the memblock global is not visible to modules; walk the iomem tree */
+	walk_iomem_res_desc(IORES_DESC_NONE,
+			    IORESOURCE_SYSTEM_RAM | IORESOURCE_BUSY,
+			    0, -1, &range, ipf_mem_range_cb);
+	if (0 == range.count || 0 == range.end) {
 		dev_err(g_ipf_ctx.dev, "ipf limit addr not get\n");
 		g_ipf_ctx.limit_addr->block_err = 1;
 		return BSP_ERR_IPF_INVALID_PARA;
 	}
 
-    mem_start = type->regions[0].base;
-	mem_end = type->regions[type->cnt-1].base + type->regions[type->cnt-1].size;
+	if (range.show)
+		*(range.show) = min_t(unsigned int, range.count,
+				      IPF_MEMBLOCK_SHOW_MAX);
 
-    *(g_ipf_ctx.memblock_show) = type->cnt;
-    for(i=0; i < type->cnt; i++){
-        *(g_ipf_ctx.memblock_show + i + 1) = (unsigned int)(type->regions[i].base);
-        if(mem_start > type->regions[i].base){
-            mem_start = type->regions[i].base;
-        }
-        
-        if(mem_end < (type->regions[i].base + type->regions[i].size)){
-            mem_end = type->regions[i].base + type->regions[i].size;
-        }
-    }
+	mem_start = range.start;
+	mem_end = range.end;
 
-    if(mem_end > (phys_addr_t)0xffffffff){
-        mem_end = (phys_addr_t)0xffffffff;
-    }
+	if(mem_end > (phys_addr_t)0xffffffff){
+		mem_end = (phys_addr_t)0xffffffff;
+	}
     
 	if((MODEM_START_ADDR >= mem_start) && ((MODEM_START_ADDR + MODEM_START_SIZE) <= mem_end)){
 		g_ipf_ctx.limit_addr->block_sum 		=2;
@@ -775,7 +798,7 @@ static int ipf_probe(struct platform_device *pdev)
 
 	g_ipf_ctx.pm = &ipf_dev_pm_ops;
 	sm->init.status.acore = IPF_PWR_UP;
-	printk("sm->init.status.save = %x\n", sm->init.status.save);
+	pr_info("sm->init.status.save = %x\n", sm->init.status.save);
     sm->init.status.save = 0;
 
     ipf_om_dump_init();
@@ -824,8 +847,18 @@ EXPORT_SYMBOL(mdrv_ipf_get_ulrd_num);
 EXPORT_SYMBOL(mdrv_ipf_register_ops);
 EXPORT_SYMBOL(ipf_register_wakeup_dlcb);
 
-module_platform_driver(ipf_pltfm_driver);//lint !e64
-MODULE_LICENSE("GPL v2");
+int ipf_pltfm_driver_init(void);
+void ipf_pltfm_driver_exit(void);
+
+int ipf_pltfm_driver_init(void)
+{
+	return platform_driver_register(&ipf_pltfm_driver);
+}
+
+void ipf_pltfm_driver_exit(void)
+{
+	platform_driver_unregister(&ipf_pltfm_driver);
+}
 MODULE_ALIAS("platform:ipf");
 
 

@@ -1037,3 +1037,9 @@ rootfs_initcall(hisi_efusec_init);
 MODULE_DESCRIPTION("Hisilicon efuse module");
 MODULE_AUTHOR("lvtaolong@huawei.com.sh");
 MODULE_LICENSE("GPL");
+
+EXPORT_SYMBOL_GPL(get_efuse_chipid_value);
+EXPORT_SYMBOL_GPL(get_efuse_kce_value);
+EXPORT_SYMBOL_GPL(set_efuse_kce_value);
+
+EXPORT_SYMBOL_GPL(get_efuse_dieid_value);

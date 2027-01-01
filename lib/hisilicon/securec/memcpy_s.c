@@ -289,3 +289,4 @@ errno_t memcpy_sOptTc(void *dest, size_t destMax, const void *src, size_t count)
 	}
 }
 
+EXPORT_SYMBOL(memcpy_s);

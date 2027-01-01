@@ -61,6 +61,7 @@
 #include <linux/jiffies.h>
 #include <linux/kthread.h>
 #include <linux/delay.h>
+#include <linux/namei.h>
 #include <product_config.h>
 
 #include <bsp_shared_ddr.h>
@@ -77,7 +78,39 @@ extern int VOS_ModuleInit(void);
 
 DECLARE_COMPLETION(modem_sysboot_start_complete);
 
+/*
+ * The modem NV/backup partitions are mounted by the initramfs before the
+ * modem may be started.  Wait for that mount instead of relying on a manual
+ * write to the modem_sysboot_start attribute, so a built-in driver brings
+ * the modem up during boot and an insmod'd one brings it up on load.
+ */
+#define MODEM_NV_WAIT_SECONDS	60
 
+static bool modem_auto_start = true;
+module_param(modem_auto_start, bool, 0644);
+MODULE_PARM_DESC(modem_auto_start,
+		 "start the modem once its NV storage is mounted (default: on)");
+
+static bool modem_sysboot_done;
+
+static bool modem_nv_root_ready(void)
+{
+	static const char *const roots[] = {
+		"/mnt/modem/mnvm2:0",
+		"/mnvm2:0",
+	};
+	struct path path;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(roots); i++) {
+		if (!kern_path(roots[i], LOOKUP_FOLLOW, &path)) {
+			path_put(&path);
+			return true;
+		}
+	}
+
+	return false;
+}
 
 int modem_sysboot_start_init(void);
 int modem_sysboot_start_init(void)
@@ -87,7 +120,7 @@ int modem_sysboot_start_init(void)
     u64 jiffies_old = 0,jiffies_new=0;
     u64 jiffies_time=0;
 
-    printk(KERN_ERR "%s in.\n", __func__);
+    pr_err( "%s in.\n", __func__);
 
     if(bsp_get_version_info())
     {
@@ -100,51 +133,51 @@ int modem_sysboot_start_init(void)
     /*如果是recovery down模式时不能解复位modem*/
     if(!bsp_need_loadmodem())
 	{
-        printk(KERN_ERR "upload or charge mode, will not start modem.\n");
+        pr_err( "upload or charge mode, will not start modem.\n");
 		return 0;
 	}
 
-    printk(KERN_ERR "modem_rfile_init \n");
+    pr_err( "modem_rfile_init \n");
     ret = modem_rfile_init();
     if (ret)
     {
-        printk(KERN_ERR "%s rfile init fail ",__func__);
+        pr_err( "%s rfile init fail ",__func__);
     }
 
-    printk(KERN_ERR "modem_nv_init \n");
+    pr_err( "modem_nv_init \n");
     ret = modem_nv_init();
     if (ret)
     {
-        printk(KERN_ERR "%s NV init fail ",__func__);
+        pr_err( "%s NV init fail ",__func__);
     }
 
-    printk(KERN_ERR "VOS_ModuleInit start\n");
+    pr_err( "VOS_ModuleInit start\n");
 
     jiffies_old = get_jiffies_64();
     ret = VOS_ModuleInit();
     if (ret)
     {
-        printk(KERN_ERR "%s vos module init fail ",__func__);
+        pr_err( "%s vos module init fail ",__func__);
     }
     jiffies_new  = get_jiffies_64();
     jiffies_time = jiffies_new -jiffies_old;
-    printk(KERN_ERR "VOS_ModuleInit end tick 0x%llx\n",jiffies_time);
-    printk(KERN_ERR "bsp_load_modem_images \n");
+    pr_err( "VOS_ModuleInit end tick 0x%llx\n",jiffies_time);
+    pr_err( "bsp_load_modem_images \n");
     ret = bsp_load_modem_images();
     if (ret)
     {
-        printk(KERN_ERR "%s his_load_image_start_up fail ",__func__);
+        pr_err( "%s his_load_image_start_up fail ",__func__);
     }
 
     /*只在MBB平台上需要发送复位请求中断*/
     ret = bsp_load_notify_ccpu_start();
     if (ret)
     {
-        printk(KERN_ERR"send ipc to unreset ccore failed, ret=0x%x\n", ret);
+        pr_err("send ipc to unreset ccore failed, ret=0x%x\n", ret);
     }
     else
     {
-        printk(KERN_ERR"send ipc to unreset ccore succeed\n");
+        pr_err("send ipc to unreset ccore succeed\n");
     }
 
     return 0;
@@ -153,13 +186,30 @@ int modem_sysboot_start_init(void)
 
 static int modem_sysboot_wait_start(void *data)
 {
-    printk(KERN_ERR "%s in.\n", __func__);
-    /*此任务等待被唤醒*/
-    wait_for_completion(&modem_sysboot_start_complete);
+    int waited = 0;
+
+    pr_info("%s in\n", __func__);
+
+    if (modem_auto_start) {
+        while (waited < MODEM_NV_WAIT_SECONDS && !modem_nv_root_ready()) {
+            ssleep(1);
+            waited++;
+        }
+        if (!modem_nv_root_ready())
+            pr_warn("modem NV storage not mounted after %d s, starting anyway\n",
+                    MODEM_NV_WAIT_SECONDS);
+        else
+            pr_info("modem NV storage mounted, starting modem (waited %d s)\n",
+                    waited);
+    } else {
+        /* wait for the userspace trigger */
+        wait_for_completion(&modem_sysboot_start_complete);
+    }
+
+    WRITE_ONCE(modem_sysboot_done, true);
 
     return modem_sysboot_start_init();
 }
-
 
 
 static struct platform_device his_modem_device = {
@@ -184,12 +234,16 @@ static ssize_t modem_sysboot_start_store(struct device *dev, struct device_attri
 
     if (modem_sysboot_start == MODEM_SYSBOOT_START)
     {
+        if (READ_ONCE(modem_sysboot_done)) {
+            pr_info("modem already started\n");
+            return status;
+        }
         complete(&modem_sysboot_start_complete);
-        printk(KERN_INFO "modem_sysboot_start write ok \n");
+        pr_info( "modem_sysboot_start write ok \n");
     }
     else
     {
-        printk(KERN_ERR "modem_sysboot_start write is %x\n",(unsigned int)modem_sysboot_start);
+        pr_err( "modem_sysboot_start write is %x\n",(unsigned int)modem_sysboot_start);
     }
     return status;
 }
@@ -215,7 +269,7 @@ static int his_modem_probe(struct platform_device *pdev)
     ret = sysfs_create_group(&pdev->dev.kobj, &his_modem_group);
     if (0 != ret)
     {
-        printk(KERN_ERR "create his modem sys node failed.\n");
+        pr_err( "create his modem sys node failed.\n");
         return -ENXIO;
     }
     return ret;
@@ -256,21 +310,22 @@ static struct platform_driver his_modem_drv = {
     },
 };
 
-static int __init his_modem_init_driver(void)
+int his_modem_init_driver(void);
+int his_modem_init_driver(void)
 {
     int ret = 0;
 
     ret = platform_device_register(&his_modem_device);
     if(ret)
     {
-        printk(KERN_ERR "register his_modem device failed\n");
+        pr_err( "register his_modem device failed\n");
         return ret;
     }
 
     ret = platform_driver_register(&his_modem_drv);
     if(ret)
     {
-        printk(KERN_ERR "register his_modem driver failed\n");
+        pr_err( "register his_modem driver failed\n");
         platform_device_unregister(&his_modem_device);
     }
 
@@ -280,7 +335,8 @@ static int __init his_modem_init_driver(void)
 
 /* cov_verified_start */
 
-static void __exit his_modem_exit_driver(void)
+void his_modem_exit_driver(void);
+void his_modem_exit_driver(void)
 {
     platform_driver_unregister(&his_modem_drv);
     platform_device_unregister(&his_modem_device);
@@ -289,9 +345,3 @@ static void __exit his_modem_exit_driver(void)
 
 
 /* arch_initcall(his_modem_init_driver);*/
-module_init(his_modem_init_driver);
-module_exit(his_modem_exit_driver);
-
-MODULE_DESCRIPTION("HIS Balong  Modem load ");
-MODULE_LICENSE("GPL");
-

@@ -195,6 +195,5 @@ int scm_init(void)
     return BSP_OK;
 }
 
-module_init(scm_init);
 
 

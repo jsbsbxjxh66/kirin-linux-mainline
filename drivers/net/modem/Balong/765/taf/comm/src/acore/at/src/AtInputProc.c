@@ -3267,7 +3267,7 @@ VOS_INT AT_ProcCCpuResetBefore(VOS_VOID)
 {
     AT_MSG_STRU                        *pstMsg = VOS_NULL_PTR;
 
-    printk("\n AT_ProcCCpuResetBefore enter, %u \n", VOS_GetSlice());
+    pr_info("\n AT_ProcCCpuResetBefore enter, %u \n", VOS_GetSlice());
 
     /* 设置处于复位前的标志 */
     AT_SetResetFlag(VOS_TRUE);
@@ -3284,7 +3284,7 @@ VOS_INT AT_ProcCCpuResetBefore(VOS_VOID)
     /*lint -restore */
     if (VOS_NULL_PTR == pstMsg)
     {
-        printk("\n AT_ProcCCpuResetBefore alloc msg fail, %u \n", VOS_GetSlice());
+        pr_info("\n AT_ProcCCpuResetBefore alloc msg fail, %u \n", VOS_GetSlice());
         return VOS_ERROR;
     }
 
@@ -3304,14 +3304,14 @@ VOS_INT AT_ProcCCpuResetBefore(VOS_VOID)
     /* 发消息 */
     if (VOS_OK != PS_SEND_MSG(WUEPS_PID_AT, pstMsg))
     {
-        printk("\n AT_ProcCCpuResetBefore send msg fail, %u \n", VOS_GetSlice());
+        pr_info("\n AT_ProcCCpuResetBefore send msg fail, %u \n", VOS_GetSlice());
         return VOS_ERROR;
     }
 
     /* 等待回复信号量初始为锁状态，等待消息处理完后信号量解锁。 */
     if (VOS_OK != VOS_SmP(AT_GetResetSem(), AT_RESET_TIMEOUT_LEN))
     {
-        printk("\n AT_ProcCCpuResetBefore VOS_SmP fail, %u \n", VOS_GetSlice());
+        pr_info("\n AT_ProcCCpuResetBefore VOS_SmP fail, %u \n", VOS_GetSlice());
         AT_DBG_LOCK_BINARY_SEM_FAIL_NUM(1);
 
         return VOS_ERROR;
@@ -3320,7 +3320,7 @@ VOS_INT AT_ProcCCpuResetBefore(VOS_VOID)
     /* 记录复位前的次数 */
     AT_DBG_SAVE_CCPU_RESET_BEFORE_NUM(1);
 
-    printk("\n AT_ProcCCpuResetBefore succ, %u \n", VOS_GetSlice());
+    pr_info("\n AT_ProcCCpuResetBefore succ, %u \n", VOS_GetSlice());
 
     return VOS_OK;
 }
@@ -3331,7 +3331,7 @@ VOS_INT AT_ProcCCpuResetAfter(VOS_VOID)
 {
     AT_MSG_STRU                        *pstMsg = VOS_NULL_PTR;
 
-    printk("\n AT_ProcCCpuResetAfter enter, %u \n", VOS_GetSlice());
+    pr_info("\n AT_ProcCCpuResetAfter enter, %u \n", VOS_GetSlice());
 
     /* 构造消息 */
     /*lint -save -e516 */
@@ -3340,7 +3340,7 @@ VOS_INT AT_ProcCCpuResetAfter(VOS_VOID)
     /*lint -restore */
     if (VOS_NULL_PTR == pstMsg)
     {
-        printk("\n AT_ProcCCpuResetAfter alloc msg fail, %u \n", VOS_GetSlice());
+        pr_info("\n AT_ProcCCpuResetAfter alloc msg fail, %u \n", VOS_GetSlice());
         return VOS_ERROR;
     }
 
@@ -3360,14 +3360,14 @@ VOS_INT AT_ProcCCpuResetAfter(VOS_VOID)
     /* 发消息 */
     if (VOS_OK != PS_SEND_MSG(WUEPS_PID_AT, pstMsg))
     {
-        printk("\n AT_ProcCCpuResetAfter send msg fail, %u \n", VOS_GetSlice());
+        pr_info("\n AT_ProcCCpuResetAfter send msg fail, %u \n", VOS_GetSlice());
         return VOS_ERROR;
     }
 
     /* 记录复位后的次数 */
     AT_DBG_SAVE_CCPU_RESET_AFTER_NUM(1);
 
-    printk("\n AT_ProcCCpuResetAfter succ, %u \n", VOS_GetSlice());
+    pr_info("\n AT_ProcCCpuResetAfter succ, %u \n", VOS_GetSlice());
 
     return VOS_OK;
 }
@@ -3406,7 +3406,7 @@ VOS_INT AT_HifiResetCallback(
     /* 参数为0表示复位前调用 */
     if (MDRV_RESET_CB_BEFORE == enParam)
     {
-        printk("\n AT_HifiResetCallback before reset enter, %u \n", VOS_GetSlice());
+        pr_info("\n AT_HifiResetCallback before reset enter, %u \n", VOS_GetSlice());
         /* 构造消息 */
         /*lint -save -e516 */
         pstMsg = (AT_MSG_STRU *)PS_ALLOC_MSG_WITH_HEADER_LEN(WUEPS_PID_AT,
@@ -3414,7 +3414,7 @@ VOS_INT AT_HifiResetCallback(
         /*lint -restore */
         if (VOS_NULL_PTR == pstMsg)
         {
-            printk("\n AT_HifiResetCallback before reset alloc msg fail, %u \n", VOS_GetSlice());
+            pr_info("\n AT_HifiResetCallback before reset alloc msg fail, %u \n", VOS_GetSlice());
             return VOS_ERROR;
         }
 
@@ -3434,7 +3434,7 @@ VOS_INT AT_HifiResetCallback(
         /* 发消息 */
         if (VOS_OK != PS_SEND_MSG(WUEPS_PID_AT, pstMsg))
         {
-            printk("\n AT_HifiResetCallback after reset alloc msg fail, %u \n", VOS_GetSlice());
+            pr_info("\n AT_HifiResetCallback after reset alloc msg fail, %u \n", VOS_GetSlice());
             return VOS_ERROR;
         }
 
@@ -3443,7 +3443,7 @@ VOS_INT AT_HifiResetCallback(
     /* 复位后 */
     else if (MDRV_RESET_CB_AFTER == enParam)
     {
-        printk("\n AT_HifiResetCallback after reset enter, %u \n", VOS_GetSlice());
+        pr_info("\n AT_HifiResetCallback after reset enter, %u \n", VOS_GetSlice());
         /* Added by L47619 for HIFI Reset End Report, 2013/07/08, begin */
         /* 构造消息 */
         /*lint -save -e516 */
@@ -3452,7 +3452,7 @@ VOS_INT AT_HifiResetCallback(
         /*lint -restore */
         if (VOS_NULL_PTR == pstMsg)
         {
-            printk("\n AT_HifiResetCallback after reset alloc msg fail, %u \n", VOS_GetSlice());
+            pr_info("\n AT_HifiResetCallback after reset alloc msg fail, %u \n", VOS_GetSlice());
             return VOS_ERROR;
         }
 
@@ -3472,7 +3472,7 @@ VOS_INT AT_HifiResetCallback(
         /* 发消息 */
         if (VOS_OK != PS_SEND_MSG(WUEPS_PID_AT, pstMsg))
         {
-            printk("\n AT_HifiResetCallback after reset send msg fail, %u \n", VOS_GetSlice());
+            pr_info("\n AT_HifiResetCallback after reset send msg fail, %u \n", VOS_GetSlice());
             return VOS_ERROR;
         }
         /* Added by L47619 for HIFI Reset End Report, 2013/07/08, end */
@@ -3494,7 +3494,7 @@ VOS_INT AT_HifiResetCallback(
     /* 参数为0表示复位前调用 */
     if (DRV_RESET_CALLCBFUN_RESET_BEFORE == enParam)
     {
-        printk("\n AT_HifiResetCallback before reset enter, %u \n", VOS_GetSlice());
+        pr_info("\n AT_HifiResetCallback before reset enter, %u \n", VOS_GetSlice());
         /* 构造消息 */
         /*lint -save -e516 */
         pstMsg = (AT_MSG_STRU *)PS_ALLOC_MSG_WITH_HEADER_LEN(WUEPS_PID_AT,
@@ -3502,7 +3502,7 @@ VOS_INT AT_HifiResetCallback(
         /*lint -restore */
         if (VOS_NULL_PTR == pstMsg)
         {
-            printk("\n AT_HifiResetCallback before reset alloc msg fail, %u \n", VOS_GetSlice());
+            pr_info("\n AT_HifiResetCallback before reset alloc msg fail, %u \n", VOS_GetSlice());
             return VOS_ERROR;
         }
 
@@ -3522,7 +3522,7 @@ VOS_INT AT_HifiResetCallback(
         /* 发消息 */
         if (VOS_OK != PS_SEND_MSG(WUEPS_PID_AT, pstMsg))
         {
-            printk("\n AT_HifiResetCallback after reset alloc msg fail, %u \n", VOS_GetSlice());
+            pr_info("\n AT_HifiResetCallback after reset alloc msg fail, %u \n", VOS_GetSlice());
             return VOS_ERROR;
         }
 
@@ -3531,7 +3531,7 @@ VOS_INT AT_HifiResetCallback(
     /* 复位后 */
     else if (DRV_RESET_CALLCBFUN_RESET_AFTER == enParam)
     {
-        printk("\n AT_HifiResetCallback after reset enter, %u \n", VOS_GetSlice());
+        pr_info("\n AT_HifiResetCallback after reset enter, %u \n", VOS_GetSlice());
         /* Added by L47619 for HIFI Reset End Report, 2013/07/08, begin */
         /* 构造消息 */
         /*lint -save -e516 */
@@ -3540,7 +3540,7 @@ VOS_INT AT_HifiResetCallback(
         /*lint -restore */
         if (VOS_NULL_PTR == pstMsg)
         {
-            printk("\n AT_HifiResetCallback after reset alloc msg fail, %u \n", VOS_GetSlice());
+            pr_info("\n AT_HifiResetCallback after reset alloc msg fail, %u \n", VOS_GetSlice());
             return VOS_ERROR;
         }
 
@@ -3560,7 +3560,7 @@ VOS_INT AT_HifiResetCallback(
         /* 发消息 */
         if (VOS_OK != PS_SEND_MSG(WUEPS_PID_AT, pstMsg))
         {
-            printk("\n AT_HifiResetCallback after reset send msg fail, %u \n", VOS_GetSlice());
+            pr_info("\n AT_HifiResetCallback after reset send msg fail, %u \n", VOS_GetSlice());
             return VOS_ERROR;
         }
         /* Added by L47619 for HIFI Reset End Report, 2013/07/08, end */

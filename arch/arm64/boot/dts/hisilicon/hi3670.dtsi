@@ -453,6 +453,41 @@
 			hisi,rst-syscon = <&crg_ctrl>;
 		};
 
+		/*
+		 * PPLL3 enable/gate is a hardware OR of the AP "_cpu" and
+		 * modem "_mdm" votes in CRG_PEREN0/PEREN11.  The modem drops
+		 * its vote when its RF/MSCC subsystem powers down, so keep an
+		 * AP vote asserted for the lifetime of the kernel; the USB PHY
+		 * reference path is derived from this PLL.
+		 */
+		clk_ap_ppll3: clk-ppll3-vote {
+			compatible = "hisilicon,ppll-ctrl";
+			#clock-cells = <0>;
+			clocks = <&crg_ctrl HI3670_CLK_PPLL3>;
+			clock-output-names = "clk_ap_ppll3";
+			hisilicon,ipc-lpm3-cmd-en = <0xd0002 0x03>;
+			hisilicon,ipc-lpm3-cmd-dis = <0xd0102 0x03>;
+			hisilicon,crg-syscon = <&crg_ctrl>;
+		};
+
+		/*
+		 * The USB PHY reference path runs from the shared ABB 192 MHz
+		 * clock.  SCTRL SCBAKDATA12 holds one enable vote per master
+		 * and LPM3 gates the clock once no master holds a vote, so the
+		 * modem's RF/MSCC power-down takes the USB reference clock with
+		 * it unless the AP asserts its own vote.  This transparent
+		 * clock asserts the AP vote while the DWC3 controller holds its
+		 * reference clock; the clock framework does the refcounting.
+		 */
+		clk_abb_usb_vote: clk-abb-usb-vote {
+			compatible = "hisilicon,hi3670-abb-clk-vote";
+			#clock-cells = <0>;
+			clocks = <&crg_ctrl HI3670_CLK_GATE_ABB_USB>;
+			clock-output-names = "clk_abb_usb_vote";
+			hisilicon,sysctrl = <&sctrl>;
+			hisilicon,pmu-gate = <&pmuctrl>;
+		};
+
 		pctrl: pctrl@e8a09000 {
 			compatible = "hisilicon,hi3670-pctrl", "syscon";
 			reg = <0x0 0xe8a09000 0x0 0x1000>;
@@ -1584,12 +1619,14 @@
 			interrupt-names = "irq", "otg_irq";
 			/*
 			 * hclk is the register bus clock (dwc3 "bus_early"); the
-			 * abb USB clock is the controller reference.  The aclk is
-			 * not used for rate calculations, so it is attached as the
-			 * (enable-only) "utmi" clock to keep it running.
+			 * reference clock goes through the ABB vote provider, which
+			 * keeps the shared ABB clock alive while the controller
+			 * uses it.  The aclk is not used for rate calculations, so
+			 * it is attached as the (enable-only) "utmi" clock to keep
+			 * it running.
 			 */
 			clocks = <&crg_ctrl HI3670_HCLK_GATE_USB3OTG>,
-				 <&crg_ctrl HI3670_CLK_GATE_ABB_USB>,
+				 <&clk_abb_usb_vote>,
 				 <&crg_ctrl HI3670_ACLK_GATE_USB3DVFS>;
 			clock-names = "bus_early", "ref", "utmi";
 			/*

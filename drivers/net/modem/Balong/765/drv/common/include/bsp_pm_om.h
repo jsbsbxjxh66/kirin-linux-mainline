@@ -438,13 +438,13 @@ do{\
 }while(0)
 
 #define pmom_pr_debug(fmt, ...)    \
-	(bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_PM_OM, "<%s> "fmt, __FUNCTION__, ##__VA_ARGS__))
+	(bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_PM_OM, "%s: " fmt, __FUNCTION__, ##__VA_ARGS__))
 #define pmom_pr_warn(fmt, ...)      \
-	(bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_PM_OM, "<%s> "fmt, __FUNCTION__, ##__VA_ARGS__))
+	(bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_PM_OM, "%s: " fmt, __FUNCTION__, ##__VA_ARGS__))
 #define pmom_pr_info(fmt, ...)      \
-	(bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_PM_OM, "<%s> "fmt, __FUNCTION__, ##__VA_ARGS__))
+	(bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_PM_OM, "%s: " fmt, __FUNCTION__, ##__VA_ARGS__))
 #define pmom_pr_err(fmt, ...)      \
-	(bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_PM_OM, "<%s> "fmt, __FUNCTION__, ##__VA_ARGS__))
+	(bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_PM_OM, "%s: " fmt, __FUNCTION__, ##__VA_ARGS__))
 #define pmom_print(fmt, ...)      \
 	(bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_PM_OM, fmt, ##__VA_ARGS__))
 

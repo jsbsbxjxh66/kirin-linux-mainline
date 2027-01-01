@@ -359,7 +359,7 @@ VOS_UINT32 diag_NvWrProc(VOS_UINT8* pstReq)
         if (VOS_YES != diag_IsAuthNv(ulNvid))
         {
             ret = ERR_MSP_DIAG_NOT_AUTH_NV_ERR;
-            printk(KERN_ERR "[%s]:not auth nv ,ulNVId=0x%x\n",__FUNCTION__, ulNvid);
+            pr_err( "[%s]:not auth nv ,ulNVId=0x%x\n",__FUNCTION__, ulNvid);
             goto DIAG_ERROR2;
         }
 
@@ -371,7 +371,7 @@ VOS_UINT32 diag_NvWrProc(VOS_UINT8* pstReq)
         /*lint -restore  */
         if(ret != ERR_MSP_SUCCESS)
         {
-            printk(KERN_ERR "[%s]:NV Write ERR 0x%x,ulNVId=0x%x\n",__FUNCTION__, ret, ulNvid);
+            pr_err( "[%s]:NV Write ERR 0x%x,ulNVId=0x%x\n",__FUNCTION__, ret, ulNvid);
             ret = ERR_MSP_DIAG_WRITE_NV_ERR;
             goto DIAG_ERROR2;
         }
@@ -379,7 +379,7 @@ VOS_UINT32 diag_NvWrProc(VOS_UINT8* pstReq)
         ret = mdrv_nv_flush();
         if(ret)
         {
-            printk(KERN_ERR "[%s]:flush nv ERR 0x%x,ulNVId=0x%x\n",__FUNCTION__, ret, ulNvid);
+            pr_err( "[%s]:flush nv ERR 0x%x,ulNVId=0x%x\n",__FUNCTION__, ret, ulNvid);
             ret = ERR_MSP_DIAG_FLUSH_NV_ERR;
             goto DIAG_ERROR2;
         }

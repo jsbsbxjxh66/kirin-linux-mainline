@@ -405,16 +405,8 @@ VOS_UINT32 VOS_CreateTaskOnly(
 
     param.sched_priority = (VOS_INT)ulPriority;
 
-    if (VOS_NULL != sched_setscheduler(tsk, SCHED_FIFO, &param))
-    {
-        (VOS_VOID)vos_printf("VOS_CreateTaskOnly: Creat Task %s ID %d sched_setscheduler Error\r\n", puchName, iTid);
-
-        VOS_TaskPrintCtrlBlkInfo();
-
-        VOS_ProtectionReboot(OSA_SET_TASK_PRI_ERROR, (VOS_INT)ulPriority, (VOS_INT)iTid, (VOS_CHAR *)tsk, (VOS_INT)sizeof(struct task_struct));
-
-        return VOS_ERR;
-    }
+    sched_set_fifo(tsk);
+    (void)param;
 
     return VOS_OK;
 }
@@ -498,7 +490,7 @@ VOS_UINT32 VOS_ResumeTask( VOS_UINT32 ulTaskID )
 
     if ( tsk->pid != ulTemp )
     {
-        printk("resume find task to set pri fail.\r\n");
+        pr_info("resume find task to set pri fail.\r\n");
         return VOS_ERR;
     }
 

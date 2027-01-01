@@ -54,7 +54,7 @@
 #include <bsp_trace.h>
 #include <bsp_slice.h>
 
-#define thermal_print(fmt, ...)      (bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_THERMAL_UP, "[%s] [%d] "fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__))
+#define thermal_print(fmt, ...)      (bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_THERMAL_UP, "%s:%d: " fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__))
 
 
 /*API result*/

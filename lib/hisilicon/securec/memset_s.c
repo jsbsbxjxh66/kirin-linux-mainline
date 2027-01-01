@@ -241,3 +241,4 @@ errno_t memset_sOptTc(void *dest, size_t destMax, int c, size_t count)
 	}
 }
 
+EXPORT_SYMBOL(memset_s);

@@ -280,8 +280,8 @@ int socp_debug_icc_task(void* para)
 }
 
 /*lint -save -e745*/
-__init int socp_debug_init(void);
-__init int socp_debug_init(void)
+int socp_debug_init(void);
+int socp_debug_init(void)
 {
     u32 channel_id = ICC_CHN_ACORE_CCORE_MIN <<16 | IFC_RECV_FUNC_SOCP_DEBUG;
 
@@ -996,7 +996,6 @@ void socp_debug_set_trace(u32 v)
     g_ulSocpDebugTraceCfg = v;
 }
 
-module_init(socp_debug_init);
 
 EXPORT_SYMBOL(socp_debug_help);
 EXPORT_SYMBOL(socp_debug_AllStore);

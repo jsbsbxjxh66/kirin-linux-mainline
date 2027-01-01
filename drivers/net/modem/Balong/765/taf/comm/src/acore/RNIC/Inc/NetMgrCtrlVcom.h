@@ -96,16 +96,16 @@ extern "C" {
 #define NM_CTRL_DEVICE_NAME             "nmctrlvcom"
 
 #define NM_CTRL_PRINT_INFO(fmt, ...) \
-    printk(KERN_INFO fmt, ##__VA_ARGS__)
+    pr_info(fmt, ##__VA_ARGS__)
 /* printk(KERN_INFO fmt, ##__VA_ARGS__) */
 
 
 #define NM_CTRL_PRINT_WARN(fmt, ...) \
-    printk(KERN_WARNING fmt, ##__VA_ARGS__)
+    pr_warn(fmt, ##__VA_ARGS__)
 /* printk(KERN_WARNING fmt, ##__VA_ARGS__) */
 
 #define NM_CTRL_PRINT_ERR(fmt, ...) \
-    printk(KERN_ERR fmt, ##__VA_ARGS__)
+    pr_err(fmt, ##__VA_ARGS__)
 
 #define NM_CTRL_GET_MAJOR_NUM()         (g_stNmCtrlCtx.ulMajorNum)
 #define NM_CTRL_SET_MAJOR_NUM(major)    (g_stNmCtrlCtx.ulMajorNum = (major))

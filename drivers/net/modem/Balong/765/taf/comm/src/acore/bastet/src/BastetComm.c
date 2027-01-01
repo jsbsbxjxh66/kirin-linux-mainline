@@ -52,7 +52,7 @@ int bastet_comm_write(u8 *msg, u32 len, u32 type)
     pMsg            = (BST_ACOM_MSG_STRU *)PS_ALLOC_MSG_WITH_HEADER_LEN(ACPU_PID_BASTET_COMM, ulLength);
     if (NULL == pMsg)
     {
-        printk(KERN_ERR "PS_ALLOC_MSG_WITH_HEADER_LEN failed\n");
+        pr_err( "PS_ALLOC_MSG_WITH_HEADER_LEN failed\n");
         return -1;
     }
 
@@ -63,7 +63,7 @@ int bastet_comm_write(u8 *msg, u32 len, u32 type)
     pMsg->enMsgType = type;
     if (PS_SEND_MSG(ACPU_PID_BASTET_COMM, pMsg) != 0)
     {
-        printk(KERN_ERR "PS_SEND_MSG failed\n");
+        pr_err( "PS_SEND_MSG failed\n");
         return -1;
     }
 
@@ -80,7 +80,7 @@ int bastet_comm_keypsInfo_write(u32 ulState)
     pMsg            = (BST_KEY_PSINFO_STRU *)PS_ALLOC_MSG(ACPU_PID_BASTET_COMM, ulLength);
     if (NULL == pMsg)
     {
-        printk(KERN_ERR "PS_ALLOC_MSG_WITH_HEADER_LEN failed\n");
+        pr_err( "PS_ALLOC_MSG_WITH_HEADER_LEN failed\n");
         return -1;
     }
     pMsg->enState = ulState;
@@ -88,10 +88,10 @@ int bastet_comm_keypsInfo_write(u32 ulState)
     pMsg->enMsgType   = BST_ACORE_CORE_MSG_TYPE_EMCOM_KEY_PSINFO;
 
     pMsg->ulReceiverPid = UEPS_PID_BASTET;
-    printk(KERN_DEBUG "bastet_comm_keypsInfo_write,state: %d\n", pMsg->enState);
+    pr_debug( "bastet_comm_keypsInfo_write,state: %d\n", pMsg->enState);
     if (PS_SEND_MSG(ACPU_PID_BASTET_COMM, pMsg) != 0)
     {
-        printk(KERN_ERR "PS_SEND_MSG failed\n");
+        pr_err( "PS_SEND_MSG failed\n");
         return -1;
     }
 
@@ -110,7 +110,7 @@ void bastet_comm_recv(MsgBlock *pMsg)
     /*lint +e826*/
     if ( NULL == pMsg )
     {
-        printk(KERN_ERR "MsgBlock is empty\n");
+        pr_err( "MsgBlock is empty\n");
         return;
     }
 
@@ -134,7 +134,7 @@ void bastet_comm_recv(MsgBlock *pMsg)
             break;
         }
         default:
-            printk(KERN_ERR "pTmpMsg->enMsgType type error,state: %d\n", pTmpMsg->enMsgType);
+            pr_err( "pTmpMsg->enMsgType type error,state: %d\n", pTmpMsg->enMsgType);
             break;
     }
  }
@@ -161,12 +161,12 @@ int get_modem_rab_id(struct bst_modem_rab_id *info)
     rslt = RNIC_BST_GetModemInfo(dev,&stModemInfo);
     if (VOS_OK != rslt)
     {
-        printk(KERN_ERR "get modem rab id fail\n");
+        pr_err( "get modem rab id fail\n");
         return -EPERM;
     }
 
     if (BST_RNIC_PDP_STATE_ACTIVE != stModemInfo.enIPv4State) {
-        printk(KERN_ERR "Ipv4 pdp reg status inactive\n");
+        pr_err( "Ipv4 pdp reg status inactive\n");
         return -EPERM;
     }
 

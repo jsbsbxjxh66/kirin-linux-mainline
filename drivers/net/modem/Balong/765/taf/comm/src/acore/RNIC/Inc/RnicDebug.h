@@ -133,7 +133,7 @@ extern "C" {
             }
 
 #if (VOS_OS_VER == VOS_LINUX)
-#define RNIC_DEV_ERR_PRINTK(pcString)     printk(KERN_ERR "%s", pcString);
+#define RNIC_DEV_ERR_PRINTK(pcString)     pr_err("%s", pcString);
 #else
 #define RNIC_DEV_ERR_PRINTK(pcString)     PS_PRINTF("%s", pcString);
 #endif

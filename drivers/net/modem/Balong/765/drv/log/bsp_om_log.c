@@ -240,7 +240,25 @@ void bsp_trace(bsp_log_level_e log_level,bsp_module_e mod_id,char *fmt,...)
 
     bsp_print_buffer[BSP_PRINT_BUF_LEN - 1] = '\0';
 
-    printk(KERN_ERR"%s", bsp_print_buffer);
+    switch (log_level) {
+    case BSP_LOG_LEVEL_DEBUG:
+        pr_debug("%s", bsp_print_buffer);
+        break;
+    case BSP_LOG_LEVEL_INFO:
+    case BSP_LOG_LEVEL_NOTICE:
+        pr_info("%s", bsp_print_buffer);
+        break;
+    case BSP_LOG_LEVEL_WARNING:
+        pr_warn("%s", bsp_print_buffer);
+        break;
+    case BSP_LOG_LEVEL_ERROR:
+    case BSP_LOG_LEVEL_CRIT:
+    case BSP_LOG_LEVEL_ALERT:
+    case BSP_LOG_LEVEL_FATAL:
+    default:
+        pr_err("%s", bsp_print_buffer);
+        break;
+    }
 
     if(g_bsp_print_hook)
     {

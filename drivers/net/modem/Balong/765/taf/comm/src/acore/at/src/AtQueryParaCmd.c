@@ -6991,7 +6991,7 @@ VOS_UINT32 AT_QryPhoneSimlockInfoPara(VOS_UINT8 ucIndex)
         return AT_ERROR;
     }
 
-    printk(KERN_ERR "\n AT_QryPhoneSimlockInfoPara enter \n");
+    pr_err( "\n AT_QryPhoneSimlockInfoPara enter \n");
 
     /* ·¢ËÍ¿çºËÏûÏ¢µ½CºË, ²éÑ¯ËøÍøËø¿¨ÐÅÏ¢ */
     ulResult = AT_FillAndSndAppReqMsg(gastAtClientTab[ucIndex].usClientId,
@@ -7023,7 +7023,7 @@ VOS_UINT32 AT_QrySimlockDataReadPara(VOS_UINT8 ucIndex)
         return AT_ERROR;
     }
 
-    printk(KERN_ERR "\n AT_QrySimlockDataReadPara enter \n");
+    pr_err( "\n AT_QrySimlockDataReadPara enter \n");
 
     /* ·¢ËÍ¿çºËÏûÏ¢µ½CºË, ²éÑ¯ËøÍøËø¿¨ÐÅÏ¢ */
     ulResult = AT_FillAndSndAppReqMsg(gastAtClientTab[ucIndex].usClientId,

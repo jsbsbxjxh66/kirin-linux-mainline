@@ -29370,7 +29370,7 @@ VOS_UINT32 AT_SetHukPara(VOS_UINT8 ucIndex)
     VOS_UINT16                          usLength;
     DRV_AGENT_HUK_SET_REQ_STRU          stHukSetReq;
 
-    printk(KERN_ERR "\n AT_SetHukPara enter\n");
+    pr_err( "\n AT_SetHukPara enter\n");
 
     /* 局部变量初始化 */
     ulResult = VOS_NULL;
@@ -29675,7 +29675,7 @@ VOS_UINT32 AT_SetIdentifyStartPara(VOS_UINT8 ucIndex)
 {
     VOS_UINT32                          ulResult;
 
-    printk(KERN_ERR "\n AT_SetIdentifyStartPara enter \n");
+    pr_err( "\n AT_SetIdentifyStartPara enter \n");
 
     /* 通道检查 */
     if (VOS_FALSE == AT_IsApPort(ucIndex))
@@ -29716,7 +29716,7 @@ VOS_UINT32 AT_SetIdentifyEndPara(VOS_UINT8 ucIndex)
     DRV_AGENT_IDENTIFYEND_SET_REQ_STRU  stIdentifyEndSetReq;
     VOS_UINT16                          usLength;
 
-    printk(KERN_ERR "\n AT_SetIdentifyEndPara enter \n");
+    pr_err( "\n AT_SetIdentifyEndPara enter \n");
 
     /* 局部变量初始化 */
     ulResult = VOS_NULL;
@@ -29848,7 +29848,7 @@ VOS_UINT32 AT_SetPhonePhynumPara(VOS_UINT8 ucIndex)
         return AT_ERROR;
     }
 
-    printk(KERN_ERR "\n AT_SetPhonePhynumPara enter\n");
+    pr_err( "\n AT_SetPhonePhynumPara enter\n");
 
     /* 参数检查 */
     if (AT_CMD_OPT_SET_PARA_CMD != g_stATParseCmd.ucCmdOptType)
@@ -30672,9 +30672,9 @@ VOS_UINT32 AT_SetLogNvePara(VOS_UINT8 ucIndex)
         stLogCfg.nv_data[0] = 0x30;
     }
 
-    printk(KERN_ERR "\n AT_SetLogNvePara:start time %u\n", VOS_GetSlice());
+    pr_err( "\n AT_SetLogNvePara:start time %u\n", VOS_GetSlice());
     uResult = hisi_nve_direct_access(&stLogCfg);
-    printk(KERN_ERR "\n AT_SetLogNvePara:end time %u\n", VOS_GetSlice());
+    pr_err( "\n AT_SetLogNvePara:end time %u\n", VOS_GetSlice());
 
     if (0 != uResult)
     {

@@ -1,6 +1,6 @@
 menu "Hisi Modem"
 config HISI_BALONG_MODEM
-	bool "Hisilicon ap+modem config"
+	tristate "Hisilicon ap+modem config"
 	default n
 	help
 	Hisilicon ap+modem config support.

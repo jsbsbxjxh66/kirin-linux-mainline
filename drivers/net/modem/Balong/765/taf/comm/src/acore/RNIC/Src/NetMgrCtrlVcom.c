@@ -328,7 +328,8 @@ void NM_CTRL_Setup(struct cdev * dev)
 }
 
 
-int __init NM_CTRL_Init(VOS_VOID)
+int NM_CTRL_Init(VOS_VOID);
+int NM_CTRL_Init(VOS_VOID)
 {
     int                                 ret = 0;
     dev_t                               devno;
@@ -390,6 +391,5 @@ int __init NM_CTRL_Init(VOS_VOID)
 }
 
 
-module_init(NM_CTRL_Init);
 
 

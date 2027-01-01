@@ -8,6 +8,8 @@
  * published by the Free Software Foundation.
  */
 
+#define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
+
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/init.h>
@@ -205,7 +207,7 @@ static void bootup_keypoint_addr_init(void)
 		g_bootup_keypoint_addr = (uintptr_t)
 			ioremap_wc(bootup_keypoint_addr, sizeof(int));
 		if (!g_bootup_keypoint_addr) {
-			BB_PRINT_ERR(KERN_ERR "get bootup_keypoint_addr error\n");
+			BB_PRINT_ERR("get bootup_keypoint_addr error\n");
 			return;
 		}
 		pr_debug("bootup_keypoint_addr is %llx\n", g_bootup_keypoint_addr);

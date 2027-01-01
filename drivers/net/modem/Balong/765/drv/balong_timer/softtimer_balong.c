@@ -450,6 +450,7 @@ static int get_softtimer_int_stat(int arg)
 	return 0;
 }
 
+int  bsp_softtimer_init(void);
 int  bsp_softtimer_init(void)
 {
 	s32 ret = 0;
@@ -575,7 +576,6 @@ EXPORT_SYMBOL(bsp_softtimer_add);
 EXPORT_SYMBOL(bsp_softtimer_free);
 EXPORT_SYMBOL(check_softtimer_support_type);
 EXPORT_SYMBOL(show_list);
-arch_initcall(bsp_softtimer_init);
 
 
 

@@ -64,15 +64,15 @@ extern "C" {
 #include "nv_comm.h"
 
 #define nv_printf(fmt, ...) \
-    bsp_trace(BSP_LOG_LEVEL_ERROR,BSP_MODU_NV,"[nv]:<%s %d> "fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
+    bsp_trace(BSP_LOG_LEVEL_ERROR,BSP_MODU_NV,"%s:%d: " fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
 #define nv_warn_printf(fmt, ...) \
-    bsp_trace(BSP_LOG_LEVEL_WARNING,BSP_MODU_NV,"[nv]:<%s %d> "fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
+    bsp_trace(BSP_LOG_LEVEL_WARNING,BSP_MODU_NV,"%s:%d: " fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
 #define nv_info_printf(fmt, ...) \
-        bsp_trace(BSP_LOG_LEVEL_INFO,BSP_MODU_NV,"[nv]:<%s %d> "fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
+        bsp_trace(BSP_LOG_LEVEL_INFO,BSP_MODU_NV,"%s:%d: " fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
 #define nv_debug_printf(fmt, ...) \
-    bsp_trace(BSP_LOG_LEVEL_DEBUG,BSP_MODU_NV,"[nv]:<%s %d> "fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
+    bsp_trace(BSP_LOG_LEVEL_DEBUG,BSP_MODU_NV,"%s:%d: " fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
 #define nv_error_printf(fmt, ...) \
-    bsp_trace(BSP_LOG_LEVEL_ERROR,BSP_MODU_NV,"[nv]:<%s %d> "fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
+    bsp_trace(BSP_LOG_LEVEL_ERROR,BSP_MODU_NV,"%s:%d: " fmt, __FUNCTION__,__LINE__, ##__VA_ARGS__)
 #define nv_printf_info(fmt, ...) \
         bsp_trace(BSP_LOG_LEVEL_ERROR,BSP_MODU_NV, fmt, ##__VA_ARGS__)
 

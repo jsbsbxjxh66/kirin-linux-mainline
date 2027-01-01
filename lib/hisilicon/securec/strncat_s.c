@@ -133,3 +133,4 @@ errno_t strncat_s(char *strDest, size_t destMax, const char *strSrc, size_t coun
 	return EOK;
 }
 
+EXPORT_SYMBOL(strncat_s);

@@ -855,7 +855,8 @@ static struct platform_device balong_ipc_device =
     .id       = -1,
     .num_resources = 0,
 };
-static int __init hi_ipc_init(void)
+int hi_ipc_init(void);
+int hi_ipc_init(void)
 {
 	s32 ret = 0;
 
@@ -874,7 +875,8 @@ static int __init hi_ipc_init(void)
 	}
 	return ret;
 }
-static void  bsp_ipc_exit(void)
+void  bsp_ipc_exit(void);
+void  bsp_ipc_exit(void)
 {
 	platform_driver_unregister(&balong_ipc_driver);
  	platform_device_unregister(&balong_ipc_device);
@@ -931,11 +933,3 @@ EXPORT_SYMBOL(ccore_ipc_disable);
 EXPORT_SYMBOL(ipc_modem_reset_cb);
 EXPORT_SYMBOL(bsp_ipc_spin_lock_timeout);
 EXPORT_SYMBOL(bsp_ipc_int_mask_status_dump);
-
-arch_initcall(hi_ipc_init);
-module_exit(bsp_ipc_exit);
-MODULE_LICENSE("GPL");
-MODULE_AUTHOR("Hisilicon Drive Group");
-/*lint -restore +e19*/
-
-

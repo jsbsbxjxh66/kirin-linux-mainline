@@ -41,11 +41,7 @@ void test_pid_affinity(struct core_heating *current_core)
     cpumask_clear(&cpu_mask);
     curr_pid = task_pid_nr_ns(current, NULL);
 
-    if(sched_getaffinity(curr_pid, &cpu_mask) < 0) 
-    {
-        thermal_print("sched_getaffinity err\n");
-        return;
-    }
+    cpumask_copy(&cpu_mask, current->cpus_ptr);
     current_core->cpu_mask = cpu_mask;
     
     if(cpumask_test_cpu(current_core->core_id, &cpu_mask))
@@ -121,9 +117,9 @@ void thermal_core_up(struct work_struct *unuse_work)
         cpumask_clear(&cpu_mask);
         cpumask_set_cpu(g_cores_array[i].core_id, &cpu_mask);
 
-        if(sched_setaffinity(curr_pid, &cpu_mask) < 0) 
+        if(set_cpus_allowed_ptr(task, &cpu_mask) < 0)
         {
-            thermal_print("sched_setaffinity err\n");
+            thermal_print("set_cpus_allowed_ptr err\n");
         }
         else
         {
@@ -184,7 +180,8 @@ s32 thermal_icc_callback(u32 icc_channel_id , u32 len, void* context)
     return THERMAL_UP_OK;
 }
 
-static int thermal_up_init(void)
+int thermal_up_init(void);
+int thermal_up_init(void)
 {
     s32 ret = 0;
     osl_sem_init(1,&thermal_sem);
@@ -201,5 +198,4 @@ static int thermal_up_init(void)
     return THERMAL_UP_OK;
 }
 
-module_init(thermal_up_init);
 

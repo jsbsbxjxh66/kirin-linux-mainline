@@ -216,7 +216,7 @@ extern "C"
 #define IPF_FILTER_BAK_NUM		0x20*128
 
 #ifdef __KERNEL__
-#define IPF_PRINT     printk
+#define IPF_PRINT(fmt, ...)     pr_info(fmt, ##__VA_ARGS__)
 #else
 #define IPF_PRINT	SRE_Printf
 #endif

@@ -157,7 +157,8 @@ void system_error(u32 mod_id, u32 arg1, u32 arg2, char *data, u32 length)
 }
 
 
-s32 __init bsp_dump_init(void)
+s32 bsp_dump_init(void);
+s32 bsp_dump_init(void)
 {
     s32 ret ;
 
@@ -191,6 +192,5 @@ s32 __init bsp_dump_init(void)
 }
 
 EXPORT_SYMBOL_GPL(system_error);
-module_init(bsp_dump_init);
 
 

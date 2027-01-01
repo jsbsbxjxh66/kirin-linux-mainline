@@ -8,6 +8,8 @@
  * published by the Free Software Foundation.
  */
 
+#define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
+
 #include <linux/spinlock.h>
 #include <linux/list.h>
 #include <linux/slab.h>
@@ -372,7 +374,7 @@ void incorrect_reboot_reason_analysis(char *dir_path, struct rdr_exception_info_
 	/* get the file descriptor from the specified directory path */
 	fp = bbox_cleartext_get_filep(dir_path, "incorrect_reboot_reason.txt");
 	if (unlikely(IS_ERR_OR_NULL(fp))) {
-		BB_PRINT_ERR(KERN_ERR "%s() error:fp 0x%pK.\n", __func__, fp);
+		BB_PRINT_ERR("%s() error:fp 0x%pK.\n", __func__, fp);
 		return;
 	}
 

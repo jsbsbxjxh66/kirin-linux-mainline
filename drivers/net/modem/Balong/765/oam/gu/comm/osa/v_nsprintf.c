@@ -200,7 +200,7 @@ VOS_INT32 vos_printf( const VOS_CHAR * format, ... )
 
 
 
-    (VOS_VOID)printk( "%s",output_info );
+    (VOS_VOID)pr_info( "%s",output_info );
 
 
     return (VOS_INT32)ulReturn;

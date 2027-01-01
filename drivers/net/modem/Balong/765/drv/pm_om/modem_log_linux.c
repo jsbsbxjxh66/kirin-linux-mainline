@@ -67,9 +67,9 @@
 
 #define IPC_ACPU_INT_SRC_CCPU_MODEM_LOG (IPC_ACPU_INT_SRC_CCPU_PM_OM)
 
-#define modem_log_pr_err(fmt, ...)      pr_err("[modem log]: " fmt, ##__VA_ARGS__)
-#define modem_log_pr_err_once(fmt, ...) pr_err_once("[modem log]: " fmt, ##__VA_ARGS__)
-#define modem_log_pr_debug(fmt, ...)   // pr_err("[modem log]: " fmt, ##__VA_ARGS__)
+#define modem_log_pr_err(fmt, ...)      pr_err(": " fmt, ##__VA_ARGS__)
+#define modem_log_pr_err_once(fmt, ...) pr_err_once(": " fmt, ##__VA_ARGS__)
+#define modem_log_pr_debug(fmt, ...)   // pr_err(": " fmt, ##__VA_ARGS__)
 
 /* Ä£¿é·µ»Ø´íÎóÂë */
 enum MODEM_LOG_ERR_TYPE
@@ -236,7 +236,7 @@ static ssize_t modem_log_read(struct file *file, char __user *buf, size_t count,
 			if (ret)
 			{
 				mutex_unlock(&log->mutex);
-				pr_err_once("[modem log]user(%s) read method invoked\n", log->usr_info->dev_name); /*lint !e727: (Info -- Symbol '__print_once' not explicitly initialized)*/
+				pr_err_once("user(%s) read method invoked\n", log->usr_info->dev_name); /*lint !e727: (Info -- Symbol '__print_once' not explicitly initialized)*/
 				break;
 			}
 		}
@@ -540,7 +540,8 @@ EXPORT_SYMBOL(modem_log_fwrite_trigger_force); /*lint !e19 */
 /**
  * modem_log_init - modem log init
  */
-static int __init modem_log_init(void)
+int modem_log_init(void);
+int modem_log_init(void)
 {
 	g_modem_log.wake_lock = wakeup_source_register(NULL, "modem_log_wake");
 
@@ -567,4 +568,3 @@ ipc_err:
 	return MODEM_LOG_NO_IPC_SRC;
 }
 
-module_init(modem_log_init);

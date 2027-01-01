@@ -119,7 +119,8 @@ void* bsp_sysctrl_addr_phy_byindex(BSP_SYSCTRL_INDEX sc_index)
 }
 EXPORT_SYMBOL_GPL(bsp_sysctrl_addr_phy_byindex);
 
-static int __init sysctrl_init(void)
+int sysctrl_init(void);
+int sysctrl_init(void)
 {
 	u32 i;
 	struct device_node *node = NULL;
@@ -191,5 +192,4 @@ int get_system_status(void)
 EXPORT_SYMBOL_GPL(system_status_init);
 EXPORT_SYMBOL_GPL(get_system_status);
 
-core_initcall(sysctrl_init);
 

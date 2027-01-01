@@ -13,13 +13,11 @@
 
 #include <linux/types.h>
 
-#define BB_PRINT_PN(args...)    pr_info(args);
-#define BB_PRINT_ERR(args...)   pr_err("<bbox fail>"args);
-#define BB_PRINT_DBG(args...)   pr_debug(args);
-#define BB_PRINT_START(args...) \
-	pr_info(">>>>>enter blackbox %s: %.4d.\n", __func__, __LINE__);
-#define BB_PRINT_END(args...)   \
-	pr_info("<<<<<exit  blackbox %s: %.4d.\n", __func__, __LINE__);
+#define BB_PRINT_PN(fmt, ...)    pr_info(fmt, ##__VA_ARGS__)
+#define BB_PRINT_ERR(fmt, ...)   pr_err(fmt, ##__VA_ARGS__)
+#define BB_PRINT_DBG(fmt, ...)   pr_debug(fmt, ##__VA_ARGS__)
+#define BB_PRINT_START(args...)  pr_debug("%s: enter\n", __func__)
+#define BB_PRINT_END(args...)    pr_debug("%s: exit\n", __func__)
 
 void rdr_print_all_ops(void);
 void rdr_print_all_exc(void);

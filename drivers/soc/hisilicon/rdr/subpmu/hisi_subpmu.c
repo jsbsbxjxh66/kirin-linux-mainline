@@ -1,3 +1,5 @@
+#define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
+
 #include <asm/compiler.h>
 #include <linux/compiler.h>
 #include <linux/err.h>

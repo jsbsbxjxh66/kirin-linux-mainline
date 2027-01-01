@@ -1547,7 +1547,7 @@ VOS_INT32 ADS_PlatDevProbe(struct platform_device *pstDev)
     g_pstDmaDev = &(pstDev->dev);
     dma_set_mask_and_coherent(g_pstDmaDev, DMA_BIT_MASK(64));
 
-    printk(KERN_ERR"ADS_PlatDevProbe: dma mask = 0x%llx, coherent_dma_mask = 0x%llx.\r\n",
+    pr_err("ADS_PlatDevProbe: dma mask = 0x%llx, coherent_dma_mask = 0x%llx.\r\n",
            *(g_pstDmaDev->dma_mask), g_pstDmaDev->coherent_dma_mask);
 
     return 0;
@@ -1576,19 +1576,19 @@ static struct platform_driver g_stAdsPlatDevDriver = {
 };
 
 
-VOS_INT32 __init ADS_PlatDevInit(void)
+VOS_INT32 ADS_PlatDevInit(void);
+VOS_INT32 ADS_PlatDevInit(void)
 {
 	return platform_driver_register(&g_stAdsPlatDevDriver);
 }
 
 
-VOS_VOID __exit ADS_PlatDevExit(void)
+VOS_VOID ADS_PlatDevExit(void);
+VOS_VOID ADS_PlatDevExit(void)
 {
 	platform_driver_unregister(&g_stAdsPlatDevDriver);
 }
 
-module_init(ADS_PlatDevInit);
-module_exit(ADS_PlatDevExit);
 #endif
 
 

@@ -31,7 +31,7 @@ void pm_press_test_start(unsigned int time)
 		ret = bsp_softtimer_create(&pm_press_timer);
 		if(ret)
 		{
-			printk(KERN_ERR"pm press testtimer create failed\n");
+			pr_err("pm press testtimer create failed\n");
 			return;
 		}
 		else

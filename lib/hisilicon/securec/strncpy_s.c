@@ -117,4 +117,4 @@ errno_t strncpy_s(char *strDest, size_t destMax, const char *strSrc, size_t coun
 	return strncpy_error(strDest, destMax, strSrc, count);
 }
 
-
+EXPORT_SYMBOL(strncpy_s);

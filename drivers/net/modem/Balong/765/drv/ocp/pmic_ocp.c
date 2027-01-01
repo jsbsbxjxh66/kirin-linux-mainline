@@ -70,7 +70,8 @@ static int pmic_modem_ocp_handler(const char *name)
 	return 0;
 }
 
-static int __init pmic_modem_ocp_init(void)
+int pmic_modem_ocp_init(void);
+int pmic_modem_ocp_init(void)
 {
 	struct device_node *root, *child_node;
 	struct pmic_volt_ocp *ocp;
@@ -128,7 +129,3 @@ static int __init pmic_modem_ocp_init(void)
 
 	return 0;
 }
-module_init(pmic_modem_ocp_init);
-
-MODULE_DESCRIPTION("Balong PMIC OCP forwarding");
-MODULE_LICENSE("Dual BSD/GPL");

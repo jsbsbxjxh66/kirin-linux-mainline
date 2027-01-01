@@ -45,8 +45,8 @@
 
 
 #define TAG                     "[SIM_HOTPLUG]"
-#define LOGI(fmt, ...)          printk(KERN_INFO TAG" "fmt, ##__VA_ARGS__)
-#define LOGE(fmt, ...)          printk(KERN_ERR TAG" "fmt, ##__VA_ARGS__)
+#define LOGI(fmt, ...)          pr_info( TAG" "fmt, ##__VA_ARGS__)
+#define LOGE(fmt, ...)          pr_err( TAG" "fmt, ##__VA_ARGS__)
 
 enum sim_func_select_state
 {

@@ -64,7 +64,7 @@ SOCP_ADP_DEBUG_INFO_S g_SocpDebugInfo = {0};
 void DRV_SOCP_SHOW_DEBUG_INFO(void);
 void DRV_SOCP_SHOW_DEBUG_INFO(void)
 {
-    printk(KERN_ERR"u32TimeoutTimes %d, u32TimeoutSlice 0x%x, u32DefaultTimes %d, u32DefaultSlice 0x%x.\n", 
+    pr_err("u32TimeoutTimes %d, u32TimeoutSlice 0x%x, u32DefaultTimes %d, u32DefaultSlice 0x%x.\n", 
         g_SocpDebugInfo.u32TimeoutTimes, g_SocpDebugInfo.u32TimeoutSlice,
         g_SocpDebugInfo.u32DefaultTimes, g_SocpDebugInfo.u32DefaultSlice);
 }

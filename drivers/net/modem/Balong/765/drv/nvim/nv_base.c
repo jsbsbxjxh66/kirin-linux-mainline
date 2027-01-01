@@ -742,7 +742,7 @@ int bsp_nvm_icc_task(void* parm)
         /*如果当前处于睡眠状态，则等待唤醒处理*/
         if(g_nv_ctrl.pmState == NV_SLEEP_STATE)
         {
-            printk("%s cur state in sleeping,wait for resume end!\n",__func__);
+            pr_info("%s cur state in sleeping,wait for resume end!\n",__func__);
             osl_sem_down(&g_nv_ctrl.suspend_sem);
         }
 
@@ -1226,7 +1226,7 @@ static void modem_nv_shutdown(struct platform_device *dev)
 {
     nv_global_info_s* ddr_info = (nv_global_info_s*)NV_GLOBAL_INFO_ADDR;
 
-    printk("%s shutdown start %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%\n",__func__);
+    pr_info("%s shutdown start %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%\n",__func__);
 
     /*read only*/
     ddr_info->acore_init_state = NV_SHUTDOWN_STATE;
@@ -1242,11 +1242,11 @@ static s32 modem_nv_suspend(struct device *dev)
     static int count = 0;
     if(g_nv_ctrl.opState == NV_OPS_STATE)
     {
-        printk(KERN_ERR"%s Modem nv in doing !\n",__func__);
+        pr_err("%s Modem nv in doing !\n",__func__);
         return -1;
     }
     g_nv_ctrl.pmState = NV_SLEEP_STATE;
-    printk(KERN_ERR"Modem nv enter suspend! %d times\n",++count);
+    pr_err("Modem nv enter suspend! %d times\n",++count);
     return 0;
 }
 static s32 modem_nv_resume(struct device *dev)
@@ -1256,10 +1256,10 @@ static s32 modem_nv_resume(struct device *dev)
     g_nv_ctrl.pmState = NV_WAKEUP_STATE;
     if(NV_OPS_STATE== g_nv_ctrl.opState)
     {
-        printk(KERN_ERR"%s need to enter task proc!\n",__func__);
+        pr_err("%s need to enter task proc!\n",__func__);
         osl_sem_up(&g_nv_ctrl.suspend_sem);
     }
-    printk(KERN_ERR"Modem nv enter resume! %d times\n",++count);
+    pr_err("Modem nv enter resume! %d times\n",++count);
     return 0;
 }
 /*lint -restore*/
@@ -1300,7 +1300,7 @@ int  modem_nv_init(void)
     }
     else
     {
-        show_stack(current, NULL, KERN_DEFAULT);
+        dump_stack();
     }
 
     ret = modem_nv_probe(dev);
@@ -1315,14 +1315,14 @@ int nv_init_dev(void)
     ret = (u32)platform_device_register(&modem_nv_device);
     if(ret)
     {
-        printk(KERN_ERR"platform_device_register modem_nv_device fail !\n");
+        pr_err("platform_device_register modem_nv_device fail !\n");
         return -1;
     }
 
     ret = (u32)platform_driver_register(&modem_nv_drv);
     if(ret)
     {
-        printk(KERN_ERR"platform_device_register modem_nv_drv fail !\n");
+        pr_err("platform_device_register modem_nv_drv fail !\n");
         platform_device_unregister(&modem_nv_device);
         return -1;
     }
@@ -1337,7 +1337,6 @@ void  modem_nv_exit(void)
     platform_driver_unregister(&modem_nv_drv);
 }
 
-device_initcall(nv_init_dev);
 
 EXPORT_SYMBOL(bsp_nvm_backup);
 EXPORT_SYMBOL(bsp_nvm_dcread);

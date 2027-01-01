@@ -64,7 +64,7 @@
 #define TIMER_32K_US_BOUNDARY           31
 #define  Second_To_Millisecond                               1000
 
-#define  hardtimer_print_error(fmt, ...)    (bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_HARDTIMER, "timer: <%s> "fmt"", __FUNCTION__, ##__VA_ARGS__))
+#define  hardtimer_print_error(fmt, ...)    (bsp_trace(BSP_LOG_LEVEL_ERROR, BSP_MODU_HARDTIMER, "%s: " fmt"", __FUNCTION__, ##__VA_ARGS__))
 
 struct bsp_hardtimer_control
 {

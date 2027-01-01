@@ -1034,7 +1034,7 @@ VOS_UINT32 RNIC_RcvCcpuResetStartInd(
 
     pstRnicCtx                          = RNIC_GetRnicCtxAddr();
 
-    printk("\n RNIC_RcvCcpuResetStartInd enter, %u \n", VOS_GetSlice());
+    pr_info("\n RNIC_RcvCcpuResetStartInd enter, %u \n", VOS_GetSlice());
 
     /* 停止所有启动的定时器 */
     RNIC_StopAllTimer();
@@ -1071,7 +1071,7 @@ VOS_UINT32 RNIC_RcvCcpuResetStartInd(
     VOS_SmV(RNIC_GetResetSem());
 
     /* 此处是否要清空sdio下行注册函数 */
-    printk("\n RNIC_RcvCcpuResetStartInd leave, %u \n", VOS_GetSlice());
+    pr_info("\n RNIC_RcvCcpuResetStartInd leave, %u \n", VOS_GetSlice());
     return VOS_OK;
 }
 

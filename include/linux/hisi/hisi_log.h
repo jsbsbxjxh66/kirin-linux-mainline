@@ -18,8 +18,13 @@
 #ifndef __HISI_LOG_H__
 #define __HISI_LOG_H__
 
+/*
+ * Mainline logging: print the module name instead of the Android-style
+ * "[<driver tag>]:" prefix.  The HISI_*_TAG names below are kept for
+ * callers that still pass a tag explicitly.
+ */
 #undef  pr_fmt
-#define pr_fmt(fmt) "["HISI_LOG_TAG"]:" fmt
+#define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
 
 #define MNTN_DUMP_TAG "mntn_dump"

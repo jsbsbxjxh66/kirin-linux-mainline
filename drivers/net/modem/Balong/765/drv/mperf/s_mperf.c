@@ -61,7 +61,7 @@
 /*lint -e528*/
 
 #define  s_mem_pr_err(fmt, ...) \
-	(printk(KERN_ERR "[s_mem]: <%s> "fmt, __FUNCTION__, ##__VA_ARGS__))
+	(pr_err( "[s_mem]: <%s> "fmt, __FUNCTION__, ##__VA_ARGS__))
 
 
 
@@ -167,7 +167,8 @@ EXPORT_SYMBOL(bsp_mem_unmap_uncached);
 
 static struct mperf_info  g_mperf_info = {0};
 
-static int __init  bsp_mem_init_mperf_info(void)
+int bsp_mem_init_mperf_info(void);
+int bsp_mem_init_mperf_info(void)
 {
 	s32 ret = 0;
 	struct device_node *np = NULL;
@@ -205,4 +206,3 @@ struct mperf_info*  bsp_mem_get_mperf_info(void)
 }
 EXPORT_SYMBOL(bsp_mem_get_mperf_info);
 
-module_init(bsp_mem_init_mperf_info); /*lint !e528*/

@@ -51,7 +51,7 @@
 #include <drv_comm.h>
 #include <bsp_sec_call.h>
 
-#define sec_print_err(fmt, ...)   (printk(KERN_ERR "sec_call: %s "fmt, __FUNCTION__, ##__VA_ARGS__))
+#define sec_print_err(fmt, ...)   (pr_err( "sec_call: %s "fmt, __FUNCTION__, ##__VA_ARGS__))
 
 #include <teek_client_api.h>
 #include <teek_client_id.h>
