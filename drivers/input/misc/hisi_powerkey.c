@@ -117,9 +117,16 @@ static int hi65xx_powerkey_probe(struct platform_device *pdev)
 	return 0;
 }
 
+static const struct of_device_id hi65xx_powerkey_of_match[] = {
+	{ .compatible = "hisilicon,hi6421v600-powerkey" },
+	{ }
+};
+MODULE_DEVICE_TABLE(of, hi65xx_powerkey_of_match);
+
 static struct platform_driver hi65xx_powerkey_driver = {
 	.driver = {
 		.name = "hi65xx-powerkey",
+		.of_match_table = hi65xx_powerkey_of_match,
 	},
 	.probe = hi65xx_powerkey_probe,
 };

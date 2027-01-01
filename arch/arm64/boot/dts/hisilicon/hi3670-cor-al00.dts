@@ -2582,7 +2582,12 @@
 &hw_vote { status = "okay"; };
 &{/syscounter@fff08000} { status = "disabled"; };
 &ddr_secprotect { status = "disabled"; };
-&{/keys} { status = "disabled"; };
+/*
+ * Volume keys: GPIO230 (down) / GPIO231 (up) on gpio28 (0xfff1d000), the
+ * same GPIOs the retail DTS's hisi_gpio_key node uses.  Enabled now that
+ * the pinctrl groups point at the pmx1 pins the retail firmware uses.
+ */
+&{/keys} { status = "okay"; };
 &{/vibrator} { status = "disabled"; };
 &{/poweroff} { status = "disabled"; };
 &{/efuse} { status = "disabled"; };
@@ -2611,7 +2616,12 @@
 &pmic_rtc { status = "disabled"; };
 &hi6421v600_clk { status = "okay"; };
 &{/soc/spmi@fff24000/pmic@0/led-controller} { status = "disabled"; };
-&{/soc/spmi@fff24000/pmic@0/ponkey} { status = "disabled"; };
+/*
+ * Power key: the Hi6421v600 PMIC raises the "down"/"up"/"hold" interrupts
+ * on its PONKEY block.  hi6421v600-irq provides the irq domain and the
+ * hi65xx powerkey driver turns them into KEY_POWER/KEY_RESTART.
+ */
+&{/soc/spmi@fff24000/pmic@0/ponkey} { status = "okay"; };
 /*
  * uart0 (0xfdf02000) is the debug UART the retail firmware and EDK2
  * both use (EDK2 PcdSerialRegisterBase = 0xFDF02000), so it stays
