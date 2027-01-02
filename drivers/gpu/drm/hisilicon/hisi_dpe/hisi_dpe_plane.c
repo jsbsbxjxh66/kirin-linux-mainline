@@ -114,9 +114,9 @@ int hisi_dpe_plane_program(struct hisi_dpe_device *hisi_dpe)
 				break;
 			usleep_range(100, 200);
 		}
-		dev_info(&hisi_dpe->pdev->dev,
-			 "MCTL mutex: granted=%d status=%x waited=%d\n",
-			 i < 500, readl(mctl + MCTL_CTL_MUTEX_STATUS), i);
+		dev_dbg(&hisi_dpe->pdev->dev,
+			"MCTL mutex: granted=%d status=%x waited=%d\n",
+			i < 500, readl(mctl + MCTL_CTL_MUTEX_STATUS), i);
 		if (i >= 500)
 			return -ETIMEDOUT;
 	}
@@ -283,8 +283,8 @@ int hisi_dpe_plane_program(struct hisi_dpe_device *hisi_dpe)
 	dpe_update_bits(hisi_dpe->dss_base + DSS_MCTRL_CTL0_OFFSET,
 			MCTL_CTL_MUTEX, BIT(0), 0);
 
-	dev_info(&hisi_dpe->pdev->dev,
-		 "after unlock: ADDR=%x CH_CTL=%x FL=%x/%x FLST=%x MUTEX=%x MUTEXST=%x\n",
+	dev_dbg(&hisi_dpe->pdev->dev,
+		"after unlock: ADDR=%x CH_CTL=%x FL=%x/%x FLST=%x MUTEX=%x MUTEXST=%x\n",
 		 readl(dma_base + DMA_DATA_ADDR0), readl(dma_base + CH_CTL),
 		 readl(hisi_dpe->dss_base + DSS_MCTRL_SYS_OFFSET + MCTL_RCH6_FLUSH_EN),
 		 readl(hisi_dpe->dss_base + DSS_MCTRL_SYS_OFFSET + MCTL_OV0_FLUSH_EN),

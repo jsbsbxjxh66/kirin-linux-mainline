@@ -2040,6 +2040,8 @@
 	clocks = <&stub_clock HI3670_CLK_STUB_GPU>;
 	operating-points-v2 = <&gpu_opp>;
 	mali-supply = <&gpu_vdd>;
+	/* retail DTS: mali@E82C0000 { system-coherency = <1>; } */
+	dma-coherent;
 	status = "okay";
 };
 
