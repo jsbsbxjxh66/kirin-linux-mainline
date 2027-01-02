@@ -101,6 +101,9 @@
 
 typedef int (*hhee_callback_t)(unsigned int len, void *buf);
 
+/* Report an EL1-executable range to HHEE (clears PXNTable at EL2). */
+void hhee_lkm_update_range(void *base, unsigned long size);
+
 int hhee_msg_init(void);
 int hhee_msg_register_handler(unsigned int id, hhee_callback_t fn);
 int hhee_check_enable(void);

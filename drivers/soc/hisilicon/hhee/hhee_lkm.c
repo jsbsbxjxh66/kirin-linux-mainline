@@ -78,20 +78,47 @@ static void __init hhee_hvc_probe(const char *when)
 	}
 }
 
-static void hhee_lkm_update(const struct module_memory *mem)
+/*
+ * Report a range that EL1 must be able to execute over to HHEE at EL2.  HHEE
+ * sets PXNTable on the page tables that do not cover firmware-authorized
+ * executable memory, so every runtime-created text mapping (module text, and
+ * the per-program BPF JIT text in the vmalloc execmem area) has to be
+ * clarified once its final permissions are in place.  No-op unless the token
+ * was obtained at subsys_initcall.
+ */
+void hhee_lkm_update_range(void *base, unsigned long size)
 {
 	struct arm_smccc_res res;
 
+	if (!base || !size)
+		return;
+
+	if (!hhee_lkm_ready) {
+		pr_warn_once("no clarify token: 0x%lx..0x%lx not reported to HHEE\n",
+			     (unsigned long)base, (unsigned long)base + size);
+		return;
+	}
+
+	arm_smccc_hvc(HHEE_LKM_UPDATE, (unsigned long)base, size,
+		      hhee_lkm_token, 0, 0, 0, 0, &res);
+
+	pr_info("HHEE_LKM_UPDATE(0x%016lx, 0x%lx, token=0x%lx) -> a0=0x%lx a1=0x%lx a2=0x%lx a3=0x%lx\n",
+		(unsigned long)base, size, hhee_lkm_token,
+		(unsigned long)res.a0, (unsigned long)res.a1,
+		(unsigned long)res.a2, (unsigned long)res.a3);
+
+	if (res.a0)
+		pr_warn("HHEE_LKM_UPDATE(0x%016lx, 0x%lx) rejected: a0=0x%lx\n",
+			(unsigned long)base, size, (unsigned long)res.a0);
+}
+EXPORT_SYMBOL_GPL(hhee_lkm_update_range);
+
+static void hhee_lkm_update(const struct module_memory *mem)
+{
 	if (!mem->base || !mem->size)
 		return;
 
-	arm_smccc_hvc(HHEE_LKM_UPDATE, (unsigned long)mem->base,
-		      mem->size, hhee_lkm_token, 0, 0, 0, 0, &res);
-
-	pr_info("HHEE_LKM_UPDATE(0x%016lx, 0x%x, token=0x%lx) -> a0=0x%lx a1=0x%lx a2=0x%lx a3=0x%lx\n",
-		(unsigned long)mem->base, mem->size, hhee_lkm_token,
-		(unsigned long)res.a0, (unsigned long)res.a1,
-		(unsigned long)res.a2, (unsigned long)res.a3);
+	hhee_lkm_update_range(mem->base, mem->size);
 }
 
 static void hhee_lkm_update_all(struct module *mod)

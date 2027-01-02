@@ -112,18 +112,22 @@ config HISI_HHEE
 	  debugfs.
 
 config HISI_HHEE_LKM
-	bool "Tell the HHEE firmware about module text"
+	bool "Tell the HHEE firmware about executable text"
 	depends on HISI_HHEE && MODULES
 	default n
 	help
 	  Notify the HHEE firmware at EL2 about the address range and size of
-	  every loadable module's text through the HHEE_LKM_UPDATE hypercall,
-	  mirroring what the Android 4.9 vendor kernel does from
-	  module_enable_ro().
+	  every EL1-executable text mapping through the HHEE_LKM_UPDATE
+	  hypercall, clearing the PXNTable that the firmware leaves on page
+	  tables it has not authorized.
 
-	  The notification is sent from the module notifier chain, so no core
-	  kernel source is modified.  Say N unless the firmware on this SoC
-	  actually requires the notification.
+	  Module text is reported from the module notifier chain, mirroring
+	  what the Android 4.9 vendor kernel does from module_enable_ro().
+	  BPF JIT text is reported from kernel/bpf/core.c after it has been
+	  written and made read-only: mainline arm64 places JIT text in the
+	  vmalloc execmem range, where the module loader cannot see it (the
+	  vendor kernel simply does not build the BPF JIT).  Say N unless the
+	  firmware on this SoC actually requires the notification.
 
 source "drivers/soc/hisilicon/rdr/Kconfig"
 

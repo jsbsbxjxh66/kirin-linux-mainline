@@ -41,6 +41,11 @@
 #include <linux/memcontrol.h>
 #include <linux/execmem.h>
 #include <crypto/sha2.h>
+#ifdef CONFIG_HISI_HHEE_LKM
+#include <linux/hisi/hisi_hhee.h>
+#include <linux/uaccess.h>
+#include <asm/cacheflush.h>
+#endif
 
 #include <asm/barrier.h>
 #include <linux/unaligned.h>
@@ -952,6 +957,26 @@ void *bpf_prog_pack_alloc(u32 size, bpf_jit_fill_hole_t bpf_fill_ill_insns, bool
 	unsigned long pos, fallback_pos = 0;
 	void *ptr = NULL;
 
+#ifdef CONFIG_HISI_HHEE_LKM
+	/*
+	 * Vendor flow (drivers/oases): code is written while the memory is
+	 * writable, then made read-only and executable, then reported to
+	 * HHEE; nothing is written afterwards.  A shared prog pack instead
+	 * becomes RO+X when it is created and receives program text later
+	 * through text_poke()'s fixmap alias, which the EL2 firmware on this
+	 * SoC silently drops - the program then runs into AARCH64_BREAK_FAULT
+	 * filler.  Hand out one writable execmem block per program; it gets
+	 * its final permissions in bpf_jit_binary_pack_finalize().
+	 */
+	size = round_up(size, PAGE_SIZE);
+	ptr = bpf_jit_alloc_exec(size);
+	if (ptr) {
+		bpf_fill_ill_insns(ptr, size);
+		set_vm_flush_reset_perms(ptr);
+	}
+	return ptr;
+#endif
+
 	mutex_lock(&pack_mutex);
 	if (size > BPF_PROG_PACK_SIZE) {
 		/*
@@ -1050,8 +1075,16 @@ void bpf_prog_pack_free(void *ptr, u32 size)
 		}
 	}
 
+#ifdef CONFIG_HISI_HHEE_LKM
+	if (!pack) {
+		/* Per-program allocation, see bpf_prog_pack_alloc(). */
+		bpf_jit_free_exec(ptr);
+		goto out;
+	}
+#else
 	if (WARN_ONCE(!pack, "bpf_prog_pack bug\n"))
 		goto out;
+#endif
 
 	nbits = BPF_PROG_SIZE_TO_NBITS(size);
 	pos = ((unsigned long)ptr - (unsigned long)pack->ptr) >> BPF_PROG_CHUNK_SHIFT;
@@ -1231,8 +1264,34 @@ int bpf_jit_binary_pack_finalize(struct bpf_binary_header *ro_header,
 				 struct bpf_binary_header *rw_header)
 {
 	void *ptr;
+#ifdef CONFIG_HISI_HHEE_LKM
+	int err;
+#endif
 
+#ifdef CONFIG_HISI_HHEE_LKM
+	/*
+	 * Same order the vendor uses for its runtime code (drivers/oases):
+	 *   write while writable -> make read-only and executable -> report
+	 *   the range to HHEE (clears PXNTable) -> flush the i-cache.
+	 * Writing before the permission change keeps us off text_poke()'s
+	 * fixmap alias, which the EL2 firmware ignores for read-only frames.
+	 */
+	err = copy_to_kernel_nofault(ro_header, rw_header, rw_header->size);
+	if (!err) {
+		unsigned long pages = DIV_ROUND_UP(rw_header->size, PAGE_SIZE);
+
+		err = set_memory_rox((unsigned long)ro_header, pages);
+		if (!err) {
+			hhee_lkm_update_range(ro_header, pages << PAGE_SHIFT);
+			flush_icache_range((unsigned long)ro_header,
+					   (unsigned long)ro_header +
+					   rw_header->size);
+		}
+	}
+	ptr = err ? ERR_PTR(err) : ro_header;
+#else
 	ptr = bpf_arch_text_copy(ro_header, rw_header, rw_header->size);
+#endif
 
 	kvfree(rw_header);
 
